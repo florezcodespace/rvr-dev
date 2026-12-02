@@ -40,7 +40,7 @@ export default function ComprobantesPage() {
       clave: 'orden', titulo: 'Orden y cliente',
       render: (c) => (
         <div className="min-w-0">
-          <span className="font-mono font-semibold text-fg">{c.orden.codigo}</span>
+          <span className="font-mono font-semibold text-fg">{c.orden?.codigo ?? c.cotizacion?.numero}</span>
           <div className="truncate text-[12px] text-fg-subtle">{c.cliente?.nombre ?? '—'}</div>
         </div>
       ),
@@ -138,7 +138,7 @@ function RevisarComprobante({ id, onCerrar, onHecho }: { id: number; onCerrar: (
 
   return (
     <Modal abierto onCerrar={onCerrar} ancho="xl" titulo={c ? `Comprobante de ${c.cliente?.nombre ?? 'cliente'}` : 'Comprobante'}
-      descripcion={c ? `Orden ${c.orden.codigo} · enviado el ${formatearFechaHora(c.fechaEnvio)}` : undefined}
+      descripcion={c ? `${c.orden?.codigo ?? c.cotizacion?.numero} · enviado el ${formatearFechaHora(c.fechaEnvio)}` : undefined}
       pie={puede ? (
         rechazando ? (
           <>
@@ -148,7 +148,7 @@ function RevisarComprobante({ id, onCerrar, onHecho }: { id: number; onCerrar: (
         ) : (
           <>
             <Button variant="secondary" onClick={() => setRechazando(true)}>Rechazar…</Button>
-            <Button loading={enviando} onClick={() => void aprobar()}>Aprobar y registrar abono</Button>
+            <Button loading={enviando} onClick={() => void aprobar()}>{c?.cotizacion && !c.orden ? 'Confirmar anticipo y crear orden' : 'Aprobar y registrar abono'}</Button>
           </>
         )
       ) : <Button variant="secondary" onClick={onCerrar}>Cerrar</Button>}>
@@ -166,10 +166,10 @@ function RevisarComprobante({ id, onCerrar, onHecho }: { id: number; onCerrar: (
               { label: 'Método de pago', valor: c.metodo },
               ...c.detalle.map((d) => ({ label: d.etiqueta, valor: d.valor })),
               { label: etiquetaReferencia(c.metodo), valor: c.referencia || '—' },
-              { label: 'Orden', valor: <Link to={DETALLE.orden(c.orden.id)} className="font-mono text-link hover:underline">{c.orden.codigo}</Link> },
+              { label: c.orden ? 'Orden' : 'Cotización', valor: c.orden ? <Link to={DETALLE.orden(c.orden.id)} className="font-mono text-link hover:underline">{c.orden.codigo}</Link> : c.cotizacion?.numero },
             ]} />
             <div className="rounded-[14px] border border-border-base bg-surface-muted px-4 py-3 text-[13px]">
-              <div className="mb-1.5 font-semibold text-fg">Cuenta de la orden</div>
+              <div className="mb-1.5 font-semibold text-fg">{c.orden ? 'Cuenta de la orden' : 'Anticipo para crear la orden'}</div>
               <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1">
                 <dt className="text-fg-muted">Valor total</dt><dd className="m-0 text-right font-mono">{formatearMoneda(c.venta.montoTotal)}</dd>
                 <dt className="text-fg-muted">Pagado</dt><dd className="m-0 text-right font-mono">{formatearMoneda(c.venta.abonado)}</dd>

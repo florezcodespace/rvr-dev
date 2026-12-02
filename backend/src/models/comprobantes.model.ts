@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import { consultar, enTransaccion, unaFila } from '../db.js'
 import { notificarCliente, notificarConPermiso } from '../utils/avisos.js'
-import { filtroOpcional, iso, listaBase, normalizar, pagina, sinTildes, textoOpcional } from '../utils/comun.js'
+import { filtroOpcional, iso, listaBase, normalizar, numeroCotizacion, pagina, sinTildes, textoOpcional } from '../utils/comun.js'
 import { conflicto, noEncontrado, regla } from '../utils/errores.js'
 import { describirDetalle, detallePago, limpiarDetalle, METODOS_PAGO, revisarPago, type DetallePago } from '../utils/pagos.js'
-import { registrarAbono } from './ventas.model.js'
+import { crearOrden } from './ordenes.model.js'
+import { crearVenta, registrarAbono } from './ventas.model.js'
 
 /**
  * [Feedback 12] Comprobantes de pago.
@@ -70,9 +71,33 @@ export async function guardarComprobante(ventaId: number, usuarioId: number, d: 
   })
 }
 
+export async function guardarAnticipo(cotizacionId: number, clienteId: number, usuarioId: number, d: z.infer<typeof datosComprobante>) {
+  return enTransaccion(async tx => {
+    const cot = await unaFila<{ estado: string; orden_id: number | null; monto_total: number }>(
+      'SELECT estado, orden_id, monto_total FROM cotizacion WHERE id=$1 AND cliente_id=$2 FOR UPDATE', [cotizacionId, clienteId], tx)
+    if (!cot) throw noEncontrado('esa cotización')
+    if (cot.estado !== 'aprobada' || cot.orden_id) throw regla('COTIZACION_INVALIDA', 'El anticipo requiere una cotización inicial aprobada.')
+    if (await unaFila('SELECT 1 FROM detalle_orden o JOIN detalle_cotizacion d ON d.id=o.detalle_cotizacion_id WHERE d.cotizacion_id=$1', [cotizacionId], tx)) {
+      throw regla('CON_ORDEN', 'La cotización ya tiene orden. Consulta los pagos desde esa orden.')
+    }
+    if (d.monto !== Math.round(cot.monto_total / 2)) throw regla('MONTO_ANTICIPO', 'El anticipo debe cubrir el 50 % de la cotización.')
+    if (await unaFila("SELECT 1 FROM comprobante_pago WHERE cotizacion_id=$1 AND estado IN ('pendiente','aprobado')", [cotizacionId], tx)) {
+      throw conflicto('ANTICIPO_EXISTENTE', 'Ya recibimos el comprobante de esta cotización.')
+    }
+    const cp = await unaFila<{ id: number }>(
+      `INSERT INTO comprobante_pago(cotizacion_id,monto,metodo_pago,referencia,detalle_pago,archivo,archivo_nombre,archivo_tipo,enviado_por)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [cotizacionId,d.monto,d.metodoPago,d.referencia,d.detalle,d.archivo.datos,d.archivo.nombre,d.archivo.tipo,usuarioId], tx)
+    await notificarConPermiso('abonos.revisar_comprobantes', { titulo: 'Anticipo por revisar',
+      mensaje: `Revisa el anticipo de ${numeroCotizacion(cotizacionId)} por ${formatoCop(d.monto)}.`, enlace: `/comprobantes?id=${cp!.id}` }, tx)
+    return { id: cp!.id, mensaje: 'Recibimos tu anticipo para revisión.' }
+  })
+}
+
 interface FilaComprobante {
   id: number
-  venta_id: number
+  cotizacion_id: number | null
+  venta_id: number | null
   orden_id: number
   codigo_orden: string
   cliente_id: number | null
@@ -97,21 +122,23 @@ interface FilaComprobante {
 }
 
 const SELECT = `
-  SELECT cp.id, cp.venta_id, v.orden_id, o.codigo_orden, v.cliente_id, trim(c.nombres || ' ' || c.apellidos) AS cliente,
+  SELECT cp.id, cp.cotizacion_id, cp.venta_id, v.orden_id, o.codigo_orden, coalesce(v.cliente_id,q.cliente_id) AS cliente_id, trim(c.nombres || ' ' || c.apellidos) AS cliente,
          cp.monto, cp.metodo_pago, cp.referencia, cp.detalle_pago, cp.archivo_nombre, cp.archivo_tipo, cp.estado, cp.motivo_rechazo,
          cp.fecha_envio, cp.fecha_revision, trim(u.nombres || ' ' || u.apellidos) AS revisor, cp.abono_id,
-         v.saldo, v.monto_total, v.monto_anticipo, v.abonado, v.estado_pago
+         coalesce(v.saldo,q.monto_total) AS saldo, coalesce(v.monto_total,q.monto_total) AS monto_total, coalesce(v.monto_anticipo,cp.monto) AS monto_anticipo, coalesce(v.abonado,0) AS abonado, coalesce(v.estado_pago,'pendiente_anticipo') AS estado_pago
     FROM comprobante_pago cp
-    JOIN v_ventas v ON v.id = cp.venta_id
-    JOIN orden o ON o.id = v.orden_id
-    LEFT JOIN cliente c ON c.id = v.cliente_id
+    LEFT JOIN cotizacion q ON q.id=cp.cotizacion_id
+    LEFT JOIN v_ventas v ON v.id = cp.venta_id
+    LEFT JOIN orden o ON o.id = v.orden_id
+    LEFT JOIN cliente c ON c.id = coalesce(v.cliente_id,q.cliente_id)
     LEFT JOIN usuario u ON u.id = cp.revisado_por
 `
 
 export const aComprobante = (f: FilaComprobante) => ({
   id: f.id,
   ventaId: f.venta_id,
-  orden: { id: f.orden_id, codigo: f.codigo_orden },
+  orden: f.orden_id ? { id: f.orden_id, codigo: f.codigo_orden } : null,
+  cotizacion: f.cotizacion_id ? { id: f.cotizacion_id, numero: numeroCotizacion(f.cotizacion_id) } : null,
   cliente: f.cliente_id ? { id: f.cliente_id, nombre: f.cliente ?? '' } : null,
   monto: f.monto,
   metodo: f.metodo_pago,
@@ -134,7 +161,7 @@ export async function listar(p: z.infer<typeof filtroComprobantes>) {
   const filas = await consultar<FilaComprobante & { total: number }>(
     `WITH base AS (${SELECT})
      SELECT *, count(*) OVER ()::int AS total FROM base
-      WHERE ($1 = '' OR ${sinTildes(`codigo_orden || ' ' || coalesce(cliente, '') || ' ' || coalesce(referencia, '')`)} LIKE '%' || $1 || '%')
+      WHERE ($1 = '' OR ${sinTildes(`coalesce(codigo_orden,'') || ' ' || coalesce('COT-' || lpad(cotizacion_id::text,4,'0'),'') || ' ' || coalesce(cliente, '') || ' ' || coalesce(referencia, '')`)} LIKE '%' || $1 || '%')
         AND ($2::text IS NULL OR estado = $2)
       ORDER BY (estado = 'pendiente') DESC, fecha_envio DESC
       LIMIT $3 OFFSET $4`,
@@ -159,8 +186,8 @@ export async function detalle(id: number) {
 }
 
 async function bloquearPendiente(tx: Parameters<Parameters<typeof enTransaccion>[0]>[0], id: number) {
-  const c = await unaFila<{ estado: string; venta_id: number; monto: number; metodo_pago: string; referencia: string | null; detalle_pago: DetallePago | null }>(
-    `SELECT estado, venta_id, monto, metodo_pago, referencia, detalle_pago FROM comprobante_pago WHERE id = $1 FOR UPDATE`, [id], tx)
+  const c = await unaFila<{ estado: string; venta_id: number | null; cotizacion_id: number | null; monto: number; metodo_pago: string; referencia: string | null; detalle_pago: DetallePago | null }>(
+    `SELECT estado, venta_id, cotizacion_id, monto, metodo_pago, referencia, detalle_pago FROM comprobante_pago WHERE id = $1 FOR UPDATE`, [id], tx)
   if (!c) throw noEncontrado('ese comprobante')
   if (c.estado !== 'pendiente') throw conflicto('YA_REVISADO', `Ese comprobante ya fue ${c.estado}.`)
   return c
@@ -170,9 +197,18 @@ async function bloquearPendiente(tx: Parameters<Parameters<typeof enTransaccion>
 export async function aprobar(id: number, usuarioId: number) {
   const r = await enTransaccion(async (tx) => {
     const c = await bloquearPendiente(tx, id)
-    const venta = await unaFila<{ estado_pago: string }>(`SELECT estado_pago FROM ventas WHERE id = $1`, [c.venta_id], tx)
+    let ventaId = c.venta_id
+    if (!ventaId && c.cotizacion_id) {
+      const ordenId = await crearOrden(tx, { cotizacionId: c.cotizacion_id, observaciones: null }, true)
+      ventaId = await crearVenta(tx, { ordenId }, usuarioId)
+      const venta = await unaFila<{ monto_anticipo: number }>('SELECT monto_anticipo FROM ventas WHERE id=$1', [ventaId], tx)
+      if (venta?.monto_anticipo !== c.monto) throw regla('MONTO_ANTICIPO', 'El valor del anticipo no coincide con la venta.')
+      await consultar('UPDATE comprobante_pago SET venta_id=$2 WHERE id=$1', [id, ventaId], tx)
+    }
+    if (!ventaId) throw noEncontrado('esa venta')
+    const venta = await unaFila<{ estado_pago: string }>(`SELECT estado_pago FROM ventas WHERE id = $1`, [ventaId], tx)
     const abono = await registrarAbono(tx, {
-      ventaId: c.venta_id,
+      ventaId,
       monto: c.monto,
       tipoAbono: venta?.estado_pago === 'pendiente_anticipo' ? 'anticipo' : 'saldo',
       metodoPago: c.metodo_pago as (typeof METODOS_PAGO)[number],
@@ -195,10 +231,15 @@ export const datosRechazo = z.object({
 /** Rechazar con el motivo, que le llega al cliente. */
 export async function rechazar(id: number, motivo: string, usuarioId: number) {
   await enTransaccion(async (tx) => {
-    await bloquearPendiente(tx, id)
+    const cp = await bloquearPendiente(tx, id)
     await consultar(
       `UPDATE comprobante_pago SET estado = 'rechazado', motivo_rechazo = $2, revisado_por = $3, fecha_revision = now() WHERE id = $1`,
       [id, motivo, usuarioId], tx)
+    if (cp.cotizacion_id) {
+      const q = await unaFila<{ cliente_id: number }>('SELECT cliente_id FROM cotizacion WHERE id=$1', [cp.cotizacion_id], tx)
+      await notificarCliente(q!.cliente_id, { titulo: 'Anticipo rechazado', mensaje: motivo, enlace: `/portal/cotizaciones/${cp.cotizacion_id}` }, tx)
+      return
+    }
     const c = await unaFila<{ cliente_id: number | null; orden_id: number; codigo_orden: string; monto: number }>(
       `SELECT v.cliente_id, v.orden_id, o.codigo_orden, cp.monto FROM comprobante_pago cp
          JOIN v_ventas v ON v.id = cp.venta_id JOIN orden o ON o.id = v.orden_id WHERE cp.id = $1`, [id], tx)

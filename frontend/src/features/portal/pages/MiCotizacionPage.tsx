@@ -1,3 +1,4 @@
+import { ReportarPago } from '../components/ReportarPago'
 import { CONTACTO } from '@features/landing/datos'
 import { OfertaEmitida, PdfHistorico } from '@shared/components/pago/OfertaEmitida'
 import { useCallback, useState } from 'react'
@@ -26,6 +27,7 @@ export default function MiCotizacionPage() {
   const { mostrar } = useToast()
   const cargar = useCallback((cid: number) => portalService.cotizacion(cid), [])
   const { datos: c, error, recargar } = useRecurso(cargar, id)
+  const [reportando, setReportando] = useState(false)
   const [decision, setDecision] = useState<'aprobada' | 'rechazada' | null>(null)
 
   if (error) return <Alert tone="danger" title="No encontramos esa cotización" description={error} />
@@ -83,7 +85,20 @@ export default function MiCotizacionPage() {
       {c.estado === 'solicitada' && <Alert tone="info" title="Estamos valorando tu solicitud" description="Un técnico revisa lo que pediste. Te avisaremos aquí cuando la cotización esté lista." />}
       {c.estado === 'aprobada' && (
         <Alert tone="success" title="Aprobaste esta cotización"
-          description={c.orden ? <Link to={DETALLE.portalOrden(c.orden.id)} className="font-semibold text-link underline">Ver tu orden {c.orden.codigo}</Link> : 'RvR generará tu orden de servicio en breve.'} />
+          description={c.orden ? <Link to={DETALLE.portalOrden(c.orden.id)} className="font-semibold text-link underline">Ver tu orden {c.orden.codigo}</Link> : c.ordenOrigen ? 'Se autorizó el adicional para tu orden.' : 'Tu orden se creará cuando RvR confirme el anticipo.'} />
+      )}
+      {c.estado === 'aprobada' && !c.orden && !c.ordenOrigen && (
+        <section className="vidrio rounded-[24px] border border-border-base p-5">
+          <h2 className="text-lg font-bold">Anticipo del 50 % · {formatearMoneda(anticipo)}</h2>
+          {c.anticipoReportado?.estado === 'pendiente'
+            ? <Alert tone="info" title="Anticipo en revisión" description="Te avisaremos cuando RvR revise el comprobante." />
+            : <>
+                {c.anticipoReportado?.motivo && <Alert tone="warning" title="Comprobante rechazado" description={c.anticipoReportado.motivo} />}
+                <p className="my-3 text-sm text-fg-muted">Si necesitas los datos para pagar, <a className="text-link underline" href={`mailto:${CONTACTO.correo}?subject=${encodeURIComponent('Anticipo ' + c.numero)}`}>contacta a RvR</a>. Después del pago, adjunta el comprobante con su referencia.</p>
+                <Button onClick={() => setReportando(true)}>Registrar anticipo</Button>
+              </>}
+          {reportando && <ReportarPago id={c.id} origen="cotizacion" maximo={anticipo} sugerido={anticipo} onCerrar={() => setReportando(false)} onHecho={recargar} />}
+        </section>
       )}
       {c.estado === 'rechazada' && <Alert tone="danger" title="Rechazaste esta cotización" description={c.motivoRechazo ? `Motivo: ${c.motivoRechazo}` : undefined} />}
 
@@ -126,7 +141,7 @@ export default function MiCotizacionPage() {
             <section className="vidrio anim-entrada flex flex-col gap-4 rounded-[24px] border-2 border-[var(--rvr-ring-border)] p-5 lg:sticky lg:top-24">
               <div>
                 <h2 className="m-0 text-[17px] font-bold text-fg">¿La apruebas?</h2>
-                <p className="m-0 mt-1 text-[13.5px] text-fg-muted">{c.ordenOrigen ? 'Al aprobar, el adicional se incorpora a tu orden actual.' : 'Si la apruebas, RvR puede generar tu orden de servicio.'}</p>
+                <p className="m-0 mt-1 text-[13.5px] text-fg-muted">{c.ordenOrigen ? 'Al aprobar, el adicional se incorpora a tu orden actual.' : 'Después de aprobarla, registra tu anticipo. RvR creará la orden al verificar el pago.'}</p>
               </div>
               {!c.ordenOrigen && <div className="flex flex-col gap-2 rounded-[18px] bg-surface-muted p-4">
                 <div className="flex h-2.5 overflow-hidden rounded-full">

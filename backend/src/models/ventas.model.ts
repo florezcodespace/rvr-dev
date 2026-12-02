@@ -125,32 +125,34 @@ export const datosVenta = z.object({
  * orden · CA_55_03 anticipo del 50 %, ajustable · CA_55_04 «pendiente de anticipo».
  */
 export async function registrar(d: z.infer<typeof datosVenta>, usuarioId: number) {
-  const id = await enTransaccion(async (tx) => {
-    const orden = await unaFila<{ estado: string }>(`SELECT estado FROM orden WHERE id = $1`, [d.ordenId], tx)
-    if (!orden) throw noEncontrado('esa orden')
-    if (orden.estado === 'cancelada') throw regla('ORDEN_CANCELADA', 'La orden está cancelada.')
-    if (await unaFila(`SELECT 1 FROM ventas WHERE orden_id = $1`, [d.ordenId], tx)) {
-      throw regla('ORDEN_CON_VENTA', 'Esa orden ya tiene una venta registrada: cada orden tiene una sola venta.')
-    }
-    const total = (await unaFila<{ total: number }>(
-      `SELECT coalesce(sum(dc.subtotal), 0) AS total
-         FROM detalle_orden d
-         JOIN detalle_cotizacion dc ON dc.id = d.detalle_cotizacion_id
-         JOIN cotizacion q ON q.id = dc.cotizacion_id AND q.estado = 'aprobada'
-        WHERE d.orden_id = $1`,
-      [d.ordenId], tx))!.total
-    if (total <= 0) throw regla('SIN_MONTO', 'La orden no tiene valor aprobado para registrar la venta.')
-    const anticipo = d.montoAnticipo ?? Math.round(total * 0.5)
-    if (anticipo > total) throw regla('ANTICIPO_INVALIDO', 'El anticipo no puede superar el monto total.')
-    const fila = await unaFila<{ id: number }>(
-      `INSERT INTO ventas (orden_id, monto_total, monto_anticipo, saldo_pendiente, estado_pago)
-       VALUES ($1, $2, $3, $2, 'pendiente_anticipo') RETURNING id`,
-      [d.ordenId, total, anticipo], tx)
-    await consultar(`INSERT INTO historial_orden (orden_id, descripcion, usuario_id) VALUES ($1, $2, $3)`,
-      [d.ordenId, 'Venta registrada: pendiente de anticipo', usuarioId], tx)
-    return fila!.id
-  })
+  const id = await enTransaccion(tx => crearVenta(tx, d, usuarioId))
   return detalleVenta(id)
+}
+
+export async function crearVenta(tx: pg.PoolClient, d: z.infer<typeof datosVenta>, usuarioId: number) {
+  const orden = await unaFila<{ estado: string }>(`SELECT estado FROM orden WHERE id = $1`, [d.ordenId], tx)
+  if (!orden) throw noEncontrado('esa orden')
+  if (orden.estado === 'cancelada') throw regla('ORDEN_CANCELADA', 'La orden está cancelada.')
+  if (await unaFila(`SELECT 1 FROM ventas WHERE orden_id = $1`, [d.ordenId], tx)) {
+    throw regla('ORDEN_CON_VENTA', 'Esa orden ya tiene una venta registrada: cada orden tiene una sola venta.')
+  }
+  const total = (await unaFila<{ total: number }>(
+    `SELECT coalesce(sum(dc.subtotal), 0) AS total
+       FROM detalle_orden d
+       JOIN detalle_cotizacion dc ON dc.id = d.detalle_cotizacion_id
+       JOIN cotizacion q ON q.id = dc.cotizacion_id AND q.estado = 'aprobada'
+      WHERE d.orden_id = $1`,
+    [d.ordenId], tx))!.total
+  if (total <= 0) throw regla('SIN_MONTO', 'La orden no tiene valor aprobado para registrar la venta.')
+  const anticipo = d.montoAnticipo ?? Math.round(total * 0.5)
+  if (anticipo > total) throw regla('ANTICIPO_INVALIDO', 'El anticipo no puede superar el monto total.')
+  const fila = await unaFila<{ id: number }>(
+    `INSERT INTO ventas (orden_id, monto_total, monto_anticipo, saldo_pendiente, estado_pago)
+     VALUES ($1, $2, $3, $2, 'pendiente_anticipo') RETURNING id`,
+    [d.ordenId, total, anticipo], tx)
+  await consultar(`INSERT INTO historial_orden (orden_id, descripcion, usuario_id) VALUES ($1, $2, $3)`,
+    [d.ordenId, 'Venta registrada: pendiente de anticipo', usuarioId], tx)
+  return fila!.id
 }
 
 export const datosEstado = z.object({ estado: z.enum(['anulada', 'recalcular']), motivo: textoOpcional(200) })

@@ -69,3 +69,7 @@ export async function reclamarGarantia(req: Request, res: Response) {
   const { descripcion } = portal.datosReclamo.parse(req.body)
   res.status(201).json(await portal.reclamar(o, descripcion))
 }
+
+export async function reportarAnticipo(req: Request, res: Response) {
+  res.status(201).json(await portal.reportarAnticipo(clienteDe(req), portal.idPortal.parse(req.params.id), req.sesion!.usuarioId, req.body))
+}

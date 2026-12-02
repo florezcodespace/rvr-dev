@@ -6,7 +6,7 @@ import { correoRequerido, iso, numeroCotizacion, telefono, textoRequerido } from
 import { ErrorHttp, noEncontrado, regla } from '../utils/errores.js'
 import { describirDetalle } from '../utils/pagos.js'
 import { cuentaPorId } from './auth.model.js'
-import { datosComprobante, guardarComprobante } from './comprobantes.model.js'
+import { datosComprobante, guardarAnticipo, guardarComprobante } from './comprobantes.model.js'
 import { datosDecision, detalleCotizacion, guardarDetalle, registrarDecision } from './cotizaciones.model.js'
 import { garantiaDeOrden, reclamarGarantia } from './garantias.model.js'
 import { detalleOrden } from './ordenes.model.js'
@@ -139,6 +139,8 @@ export async function miCotizacion(clienteId: number, id: number) {
   const emitida = valorada ? cot.revisiones[0]?.documento : undefined
   return {
     ...cot,
+    anticipoReportado: await unaFila<{ estado: string; motivo: string | null }>(
+      'SELECT estado, motivo_rechazo AS motivo FROM comprobante_pago WHERE cotizacion_id=$1 ORDER BY id DESC LIMIT 1', [id]),
     cliente: { ...cot.cliente, nombre: emitida?.cliente ?? cot.cliente.nombre, documento: emitida?.documento ?? cot.cliente.documento },
     descripcion: emitida?.alcance ?? cot.descripcion,
     direccion: emitida?.direccion ?? cot.direccion,
@@ -294,4 +296,8 @@ export const datosReclamo = z.object({
 export async function reclamar(o: OrdenPropia, descripcion: string) {
   const id = await reclamarGarantia(o.id, descripcion)
   return { id, mensaje: 'Recibimos tu reclamo de garantía. Te responderemos pronto.' }
+}
+
+export function reportarAnticipo(clienteId: number, id: number, usuarioId: number, cuerpo: unknown) {
+  return guardarAnticipo(id, clienteId, usuarioId, datosComprobante.parse(cuerpo))
 }

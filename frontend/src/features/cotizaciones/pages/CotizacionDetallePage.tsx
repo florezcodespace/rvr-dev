@@ -37,7 +37,7 @@ export default function CotizacionDetallePage() {
 
   const revision = c.revisiones[0]
   const vencida = c.estado === 'pendiente' && revision?.vencida
-  const puedeOrden = c.estado === 'aprobada' && !c.orden && !c.ordenOrigen && tiene('ordenes.registrar')
+  const puedeOrden = !c.cliente.tieneCuenta && c.estado === 'aprobada' && !c.orden && !c.ordenOrigen && tiene('ordenes.registrar')
   const servicios = c.detalle.filter((i) => i.tipo === 'servicio')
   const repuestos = c.detalle.filter((i) => i.tipo === 'repuesto')
 

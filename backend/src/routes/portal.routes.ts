@@ -20,3 +20,5 @@ rutasPortal.get('/ordenes', permiso('portal.consultar_ordenes'), asincrono(porta
 rutasPortal.get('/ordenes/:id', permiso('portal.consultar_ordenes'), asincrono(portal.miOrden))
 rutasPortal.post('/ordenes/:id/comprobantes', permiso('portal.subir_comprobante'), asincrono(portal.subirComprobante))
 rutasPortal.post('/ordenes/:id/garantia', permiso('portal.reclamar_garantia'), asincrono(portal.reclamarGarantia))
+
+rutasPortal.post('/cotizaciones/:id/anticipo', permiso('portal.subir_comprobante'), asincrono(portal.reportarAnticipo))

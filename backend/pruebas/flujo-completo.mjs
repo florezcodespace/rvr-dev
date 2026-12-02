@@ -144,18 +144,29 @@ ok(otraVez.datos.codigo === 'ESTADO_INVALIDO', 'CA_80_05 la decisión no se camb
 await pedir('PUT', `/cotizaciones/${sol.id}`, { token: A, cuerpo: { items: [{ tipo: 'servicio', servicioId: 1, cantidad: 1 }] }, esperado: 422 })
 
 // ---------------------------------------------------------------- orden
-const orden = (await pedir('POST', '/ordenes', { token: A, cuerpo: { cotizacionId: sol.id }, esperado: 201 })).datos
-ok(orden.estado === 'esperando_anticipo' && orden.items.length === 3, `HU_44 orden ${orden.codigo} con 3 ítems`)
 await pedir('POST', '/ordenes', { token: A, cuerpo: { cotizacionId: sol.id }, esperado: 422 })
-const sinAnt = await pedir('PATCH', `/ordenes/${orden.id}/estado`, { token: A, cuerpo: { estado: 'en_proceso' }, esperado: 422 })
-ok(sinAnt.datos.codigo === 'SIN_ANTICIPO', 'CA_48_03 sin anticipo no pasa a en proceso')
-const venta = (await pedir('POST', '/ventas', { token: A, cuerpo: { ordenId: orden.id }, esperado: 201 })).datos
-ok(venta.montoAnticipo === Math.round(valorada.montoTotal / 2) && venta.estadoPago === 'pendiente_anticipo', 'HU_55 venta con anticipo del 50 %')
+const rutaAnticipo = `/portal/cotizaciones/${sol.id}/anticipo`
+const pago = { monto: Math.round(valorada.montoTotal / 2), metodoPago: 'Nequi', referencia: 'N-1', archivo: { nombre: 'recibo.pdf', tipo: 'application/pdf', datos: 'data:application/pdf;base64,JVBERg==' } }
+await pedir('POST', rutaAnticipo, { token: C, cuerpo: { ...pago, monto: 1 }, esperado: 422 })
+const primero = (await pedir('POST', rutaAnticipo, { token: C, cuerpo: pago, esperado: 201 })).datos
+await pedir('POST', rutaAnticipo, { token: C, cuerpo: pago, esperado: 409 })
+const pendiente = (await pedir('GET', `/portal/cotizaciones/${sol.id}`, { token: C })).datos
+ok(!pendiente.orden && pendiente.anticipoReportado.estado === 'pendiente', 'El anticipo en revisión todavía no genera orden')
+await pedir('POST', `/comprobantes/${primero.id}/rechazar`, { token: A, cuerpo: { motivo: 'Referencia ilegible' } })
+const segundo = (await pedir('POST', rutaAnticipo, { token: C, cuerpo: pago, esperado: 201 })).datos
+const bandeja = (await pedir('GET', '/comprobantes?estado=pendiente', { token: A })).datos
+ok(bandeja.items.some(c => c.id === segundo.id && c.cotizacion.id === sol.id && !c.orden), 'Administración identifica el anticipo por su cotización')
+const confirmarAnticipo = () => fetch(API + `/comprobantes/${segundo.id}/aprobar`, { method: 'POST', headers: { Authorization: `Bearer ${A}` } })
+const respuestas = await Promise.all([confirmarAnticipo(), confirmarAnticipo()])
+ok(respuestas.map(r => r.status).sort().join(',') === '200,409', 'Dos confirmaciones simultáneas registran un solo abono')
+const aprobado = await respuestas.find(r => r.ok).json()
+const vinculada = (await pedir('GET', `/portal/cotizaciones/${sol.id}`, { token: C })).datos
+ok(vinculada.orden?.id === aprobado.orden.id, 'El cliente encuentra su nueva orden desde la cotización')
+const orden = (await pedir('GET', `/ordenes/${aprobado.orden.id}`, { token: A })).datos
+ok(orden.estado === 'en_proceso' && orden.items.length === 3 && orden.venta.abonado === pago.monto, 'Confirmar el anticipo crea la orden y registra el abono una sola vez')
+
 await pedir('POST', '/ventas', { token: A, cuerpo: { ordenId: orden.id }, esperado: 422 })
-const exceso = await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: venta.id, monto: venta.montoTotal + 1, tipoAbono: 'anticipo', metodoPago: 'Nequi', detalle: { celular: '3001234567', titular: 'Cliente prueba' }, referencia: 'N-0' }, esperado: 422 })
-ok(exceso.datos.codigo === 'ABONO_SUPERA_SALDO', 'CA_58_02 abono mayor al saldo rechazado')
-const ab1 = (await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: venta.id, monto: venta.montoAnticipo, tipoAbono: 'anticipo', metodoPago: 'Nequi', detalle: { celular: '3001234567', titular: 'Cliente prueba' }, referencia: 'N-1' }, esperado: 201 })).datos
-ok(ab1.venta.estadoPago === 'abonada' && ab1.ordenEnProceso, 'HU_58 anticipo → venta abonada y orden en proceso')
+await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: aprobado.ventaId, monto: valorada.montoTotal + 1, tipoAbono: 'saldo', metodoPago: 'Nequi', detalle: { celular: '3001234567', titular: 'Cliente prueba' }, referencia: 'N-0' }, esperado: 422 })
 
 // ---------------------------------------------------------------- agenda
 const libres = (await pedir('GET', `/disponibilidad/libres?fecha=${dia}&tecnico=${tec.tecnico.id}`, { token: A })).datos

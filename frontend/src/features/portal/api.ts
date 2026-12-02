@@ -45,6 +45,7 @@ export interface MiCotizacion {
 }
 
 export interface MiCotizacionDetalle {
+  anticipoReportado: { estado: string; motivo: string | null } | null
   cliente: { nombre: string; tipoDocumento: string; documento: string }
   id: number
   numero: string
@@ -111,8 +112,8 @@ export const portalService = {
     api.post<{ id: number; numero: string; mensaje: string }>('/portal/solicitudes', d),
   cotizaciones: () => api.get<MiCotizacion[]>('/portal/cotizaciones'),
   cotizacion: (id: number) => api.get<MiCotizacionDetalle>(`/portal/cotizaciones/${id}`),
-  enviarComprobante: (ordenId: number, d: { monto: number; metodoPago: string; referencia: string | null; detalle: Record<string, string | number> | null; archivo: ArchivoAdjunto }) =>
-    api.post<{ id: number; mensaje: string }>(`/portal/ordenes/${ordenId}/comprobantes`, d),
+  enviarComprobante: (id: number, d: { monto: number; metodoPago: string; referencia: string | null; detalle: Record<string, string | number> | null; archivo: ArchivoAdjunto }, origen: 'orden' | 'cotizacion' = 'orden') =>
+    api.post<{ id: number; mensaje: string }>(origen === 'orden' ? `/portal/ordenes/${id}/comprobantes` : `/portal/cotizaciones/${id}/anticipo`, d),
   reclamarGarantia: (ordenId: number, descripcion: string) =>
     api.post<{ id: number; mensaje: string }>(`/portal/ordenes/${ordenId}/garantia`, { descripcion }),
   decidir: (id: number, decision: 'aprobada' | 'rechazada', motivo: string | null, revision?: number, aceptaCondiciones?: boolean) =>

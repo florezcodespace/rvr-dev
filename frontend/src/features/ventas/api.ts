@@ -47,8 +47,9 @@ export interface Abono {
 /** [Feedback 12] Comprobante de pago enviado por un cliente. */
 export interface Comprobante {
   id: number
-  ventaId: number
-  orden: { id: number; codigo: string }
+  ventaId: number | null
+  orden: { id: number; codigo: string } | null
+  cotizacion: { id: number; numero: string } | null
   cliente: { id: number; nombre: string } | null
   monto: number
   metodo: string

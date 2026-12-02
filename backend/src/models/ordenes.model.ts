@@ -333,6 +333,7 @@ export async function cotizacionesAprobadas() {
             (SELECT count(*) FROM detalle_cotizacion dc WHERE dc.cotizacion_id = q.id)::int AS items
        FROM cotizacion q
       WHERE q.estado = 'aprobada' AND q.orden_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM cliente c WHERE c.id=q.cliente_id AND c.usuario_id IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM detalle_cotizacion dc JOIN detalle_orden d ON d.detalle_cotizacion_id = dc.id
                          WHERE dc.cotizacion_id = q.id)
       ORDER BY q.fecha_respuesta DESC NULLS LAST`,
@@ -368,37 +369,41 @@ export const datosOrden = z.object({
  * fecha de asignación · CA_44_06 orden «esperando anticipo».
  */
 export async function registrar(d: z.infer<typeof datosOrden>, usuarioId: number) {
-  const id = await enTransaccion(async (tx) => {
-    const cot = await unaFila<{ estado: string; orden_id: number | null; cliente_id: number }>(
-      `SELECT estado, orden_id, cliente_id FROM cotizacion WHERE id = $1 FOR UPDATE`, [d.cotizacionId], tx)
-    if (!cot) throw noEncontrado('esa cotización')
-    // CA_40_03 / CA_40_04 · solo una aprobada da origen a una orden
-    if (cot.estado !== 'aprobada') {
-      throw regla('COTIZACION_NO_APROBADA', 'Solo una cotización aprobada puede dar origen a una orden de servicio.')
-    }
-    if (cot.orden_id) throw regla('ES_RECOTIZACION', 'Esa cotización es una recotización: sus ítems ya se agregaron a su orden.')
-    const usada = await unaFila(
-      `SELECT 1 FROM detalle_cotizacion dc JOIN detalle_orden d ON d.detalle_cotizacion_id = dc.id WHERE dc.cotizacion_id = $1`,
-      [d.cotizacionId], tx)
-    if (usada) throw regla('COTIZACION_CON_ORDEN', 'Esa cotización ya generó una orden de servicio.')
-
-    await motivo(tx, `Orden creada desde la cotización ${numeroCotizacion(d.cotizacionId)}`)
-    const orden = await unaFila<{ id: number; codigo_orden: string }>(
-      `INSERT INTO orden (estado, observaciones) VALUES ('esperando_anticipo', $1) RETURNING id, codigo_orden`,
-      [d.observaciones], tx)
-    await consultar(
-      `INSERT INTO detalle_orden (orden_id, detalle_cotizacion_id, estado_item)
-       SELECT $1, id, 'pendiente' FROM detalle_cotizacion WHERE cotizacion_id = $2 ORDER BY id`,
-      [orden!.id, d.cotizacionId], tx)
-    await notificarCliente(cot.cliente_id, {
-      titulo: `Orden ${orden!.codigo_orden} creada`,
-      mensaje: 'Tu servicio quedó registrado. Para iniciar se requiere el anticipo del 50 %.',
-      enlace: `/portal/ordenes/${orden!.id}`,
-    }, tx)
-    return orden!.id
-  }, { usuarioId })
-
+  const id = await enTransaccion(tx => crearOrden(tx, d, false), { usuarioId })
   return detalleOrden(id)
+}
+
+export async function crearOrden(tx: pg.PoolClient, d: z.infer<typeof datosOrden>, anticipoVerificado: boolean) {
+  const cot = await unaFila<{ estado: string; orden_id: number | null; cliente_id: number }>(
+    `SELECT estado, orden_id, cliente_id FROM cotizacion WHERE id = $1 FOR UPDATE`, [d.cotizacionId], tx)
+  if (!cot) throw noEncontrado('esa cotización')
+  // CA_40_03 / CA_40_04 · solo una aprobada da origen a una orden
+  if (cot.estado !== 'aprobada') {
+    throw regla('COTIZACION_NO_APROBADA', 'Solo una cotización aprobada puede dar origen a una orden de servicio.')
+  }
+  if (cot.orden_id) throw regla('ES_RECOTIZACION', 'Esa cotización es una recotización: sus ítems ya se agregaron a su orden.')
+  const usada = await unaFila(
+    `SELECT 1 FROM detalle_cotizacion dc JOIN detalle_orden d ON d.detalle_cotizacion_id = dc.id WHERE dc.cotizacion_id = $1`,
+    [d.cotizacionId], tx)
+  if (usada) throw regla('COTIZACION_CON_ORDEN', 'Esa cotización ya generó una orden de servicio.')
+
+  if (!anticipoVerificado && await unaFila('SELECT id FROM cliente WHERE id=$1 AND usuario_id IS NOT NULL', [cot.cliente_id], tx)) {
+    throw regla('ANTICIPO_REQUERIDO', 'La orden se genera cuando se confirma el anticipo de la cotización.')
+  }
+  await motivo(tx, `Orden creada desde la cotización ${numeroCotizacion(d.cotizacionId)}`)
+  const orden = await unaFila<{ id: number; codigo_orden: string }>(
+    `INSERT INTO orden (estado, observaciones) VALUES ('esperando_anticipo', $1) RETURNING id, codigo_orden`,
+    [d.observaciones], tx)
+  await consultar(
+    `INSERT INTO detalle_orden (orden_id, detalle_cotizacion_id, estado_item)
+     SELECT $1, id, 'pendiente' FROM detalle_cotizacion WHERE cotizacion_id = $2 ORDER BY id`,
+    [orden!.id, d.cotizacionId], tx)
+  await notificarCliente(cot.cliente_id, {
+    titulo: `Orden ${orden!.codigo_orden} creada`,
+    mensaje: anticipoVerificado ? 'Confirmamos tu anticipo y creamos la orden de servicio.' : 'Tu servicio quedó registrado. Para iniciar se requiere el anticipo del 50 %.',
+    enlace: `/portal/ordenes/${orden!.id}`,
+  }, tx)
+  return orden!.id
 }
 
 export const datosObservaciones = z.object({ observaciones: textoOpcional(4000) })
