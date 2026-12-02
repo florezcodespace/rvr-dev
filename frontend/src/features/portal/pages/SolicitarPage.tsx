@@ -22,7 +22,7 @@ import { CATEGORIA_VISUAL, CifraViva, IconoCategoria, PanelTinta } from '../comp
  * sin valores (CA_78_03) que queda en «mis cotizaciones» (CA_78_05).
  */
 export default function SolicitarPage() {
-  const { items, cambiarCantidad, quitar, vaciar, estimado } = useCarrito()
+  const { items, comentar, cambiarCantidad, quitar, vaciar, estimado } = useCarrito()
   const { mostrar } = useToast()
   const navigate = useNavigate()
   const [descripcion, setDescripcion] = useState(() => {
@@ -46,7 +46,7 @@ export default function SolicitarPage() {
     setEnviando(true)
     try {
       const r = await portalService.solicitar({
-        items: items.map((i) => ({ servicioId: i.servicioId, cantidad: i.cantidad })),
+        items: items.map((i) => ({ servicioId: i.servicioId, cantidad: i.cantidad, comentario: i.comentario?.trim() })),
         descripcion: descripcion.trim(),
         direccion: direccion.trim(),
       })
@@ -66,7 +66,7 @@ export default function SolicitarPage() {
   if (items.length === 0) {
     return (
       <div className="flex flex-col gap-6">
-        <EncabezadoPortal eyebrow="Solicitud" titulo="Tu solicitud está vacía" descripcion="Elige en el catálogo los servicios que necesitas. Empieza por una categoría:" />
+        <EncabezadoPortal eyebrow="Mi cotización" titulo="Tu cotización está vacía" descripcion="Elige en el catálogo los servicios que necesitas. Empieza por una categoría:" />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {CATEGORIAS_SERVICIO.map((cat, i) => (
             <Link key={cat} to={`${ROUTES.portalCatalogo}?categoria=${encodeURIComponent(cat)}`}
@@ -83,7 +83,7 @@ export default function SolicitarPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <EncabezadoPortal eyebrow="Solicitud de servicios" titulo="Revisa y envía tu solicitud" descripcion="RvR la valora y te envía la cotización a este portal. No pagas nada hasta aprobarla." />
+      <EncabezadoPortal eyebrow="Mi cotización" titulo="Revisa los servicios" descripcion="RvR la valora y te envía la cotización a este portal. No pagas nada hasta aprobarla." />
 
       {/* Pasos */}
       <ol className="vidrio m-0 grid list-none grid-cols-3 gap-2 rounded-[20px] border border-[var(--rvr-glass-borde)] p-2">
@@ -124,6 +124,11 @@ export default function SolicitarPage() {
                 </div>
                 <button type="button" onClick={() => quitar(i.servicioId)} aria-label={`Quitar ${i.nombre}`}
                   className="ml-auto flex size-10 cursor-pointer items-center justify-center rounded-[12px] text-fg-subtle hover:bg-danger-soft hover:text-danger-fg sm:ml-0"><IconBorrar /></button>
+                <label className="flex w-full flex-col gap-1 text-sm font-medium text-fg">
+                  Detalles de {i.nombre} (opcional)
+                  <textarea rows={2} maxLength={255} value={i.comentario ?? ''} onChange={(e) => comentar(i.servicioId, e.target.value)}
+                    placeholder="Lugar, equipo o materiales que debemos tener en cuenta" className="rounded-xl border border-border-base bg-surface-raised px-3 py-2 text-sm text-fg" />
+                </label>
               </div>
             ))}
           </section>
@@ -158,7 +163,7 @@ export default function SolicitarPage() {
             {errores.general && <Alert tone="danger" title="No se envió" description={errores.general} />}
             <button type="button" disabled={enviando} onClick={() => void enviar()}
               className="pintura-boton boton-liquido inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-[16px] text-[15px] font-semibold disabled:opacity-60">
-              {enviando ? 'Enviando…' : 'Enviar solicitud'}
+              {enviando ? 'Enviando…' : 'Solicitar cotización'}
             </button>
           </PanelTinta>
         </aside>

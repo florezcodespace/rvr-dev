@@ -235,6 +235,7 @@ export default function CotizacionFormPage() {
                           <div>
                             <div className="text-[13px] font-semibold text-fg">{f.nombre}</div>
                             <div className="text-[12px] text-fg-subtle">{f.categoria}</div>
+                        {f.tipo === 'servicio' && f.descripcion && <span className="mt-1 block whitespace-pre-wrap break-words text-xs text-fg-muted">Detalles del servicio: {f.descripcion}</span>}
                           </div>
                         ) : (
                           <input

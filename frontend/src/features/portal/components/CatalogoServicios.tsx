@@ -22,7 +22,7 @@ const normalizar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-
 export function CatalogoServicios() {
   const cargar = useCallback(() => portalService.catalogo({}), [])
   const { datos, error } = useRecurso(cargar, 0)
-  const { agregar, items } = useCarrito()
+  const { agregar, items, comentar } = useCarrito()
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
   const [recien, setRecien] = useState<number | null>(null)
@@ -88,12 +88,17 @@ export function CatalogoServicios() {
               style={varsCss({ '--retraso': `${Math.min(i, 8) * 45}ms` })}>
               <div className="flex items-start justify-between gap-3">
                 <span className="text-xs font-semibold text-fg-subtle">{visual?.corto ?? s.categoria}</span>
-                {enCarrito && <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary-on-soft"><IconCheck width="13" height="13" /> {enCarrito.cantidad} en tu solicitud</span>}
+                {enCarrito && <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary-on-soft"><IconCheck width="13" height="13" /> {enCarrito.cantidad} en tu cotización</span>}
               </div>
               <div className="flex-1">
                 <h3 className="m-0 text-[17px] leading-snug font-bold tracking-[-0.3px] text-fg">{s.nombre}</h3>
                 <p className="m-0 mt-1.5 text-[13.5px] leading-[1.6] text-fg-muted">{s.descripcion}</p>
               </div>
+              {enCarrito && <label className="flex w-full flex-col gap-1 text-sm font-medium text-fg">
+                  Detalles de {s.nombre} (opcional)
+                  <textarea rows={2} maxLength={255} value={enCarrito.comentario ?? ''} onChange={(e) => comentar(s.id, e.target.value)}
+                    placeholder="Lugar, equipo o materiales que debemos tener en cuenta" className="rounded-xl border border-border-base bg-surface-raised px-3 py-2 text-sm text-fg" />
+                </label>}
               <div className="flex flex-wrap gap-2 text-[12.5px]">
                 <span title="Tiempo aproximado que tarda el técnico" className="inline-flex items-center gap-1.5 rounded-full bg-surface-muted px-2.5 py-1 font-medium text-fg-muted">
                   <IconReloj width="13" height="13" /> {formatearDuracion(s.duracionMin)}

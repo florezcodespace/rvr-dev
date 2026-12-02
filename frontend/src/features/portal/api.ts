@@ -1,3 +1,4 @@
+import type { RevisionOferta } from '@shared/components/pago/OfertaEmitida'
 import { cargarCatalogo } from '@shared/lib/catalogo'
 import { api } from '@shared/lib/api'
 import type { EstadoCotizacion, EstadoItem, EstadoOrden, EstadoPago, EstadoVisita } from '@shared/domain/estados'
@@ -54,11 +55,12 @@ export interface MiCotizacionDetalle {
   descripcion: string
   direccion: string
   fechaEnvio: string | null
+  revisiones: RevisionOferta[]
   fechaRespuesta: string | null
   motivoRechazo: string
   orden: { id: number; codigo: string } | null
   ordenOrigen: { id: number; codigo: string } | null
-  detalle: { id: number; tipo: 'servicio' | 'repuesto'; nombre: string; categoria: string; cantidad: number; precioUnitario: number | null; subtotal: number | null }[]
+  detalle: { id: number; tipo: 'servicio' | 'repuesto'; nombre: string; categoria: string; descripcion: string; cantidad: number; precioUnitario: number | null; subtotal: number | null }[]
 }
 
 export interface MiOrden {
@@ -105,7 +107,7 @@ export const portalService = {
   perfil: () => api.get<Perfil>('/portal/perfil'),
   actualizarPerfil: (d: { modalidad?: Perfil['modalidad']; razonSocial?: string; nitEmpresa?: string; nombres: string; apellidos: string; telefono: string; direccion: string; correo: string }) =>
     api.put<{ perfil: Perfil; cuenta: Cuenta }>('/portal/perfil', d),
-  solicitar: (d: { items: { servicioId: number; cantidad: number }[]; descripcion: string; direccion: string }) =>
+  solicitar: (d: { items: { servicioId: number; cantidad: number; comentario?: string }[]; descripcion: string; direccion: string }) =>
     api.post<{ id: number; numero: string; mensaje: string }>('/portal/solicitudes', d),
   cotizaciones: () => api.get<MiCotizacion[]>('/portal/cotizaciones'),
   cotizacion: (id: number) => api.get<MiCotizacionDetalle>(`/portal/cotizaciones/${id}`),
@@ -113,8 +115,8 @@ export const portalService = {
     api.post<{ id: number; mensaje: string }>(`/portal/ordenes/${ordenId}/comprobantes`, d),
   reclamarGarantia: (ordenId: number, descripcion: string) =>
     api.post<{ id: number; mensaje: string }>(`/portal/ordenes/${ordenId}/garantia`, { descripcion }),
-  decidir: (id: number, decision: 'aprobada' | 'rechazada', motivo: string | null) =>
-    api.post<{ mensaje: string }>(`/portal/cotizaciones/${id}/decision`, { decision, motivo }),
+  decidir: (id: number, decision: 'aprobada' | 'rechazada', motivo: string | null, revision?: number, aceptaCondiciones?: boolean) =>
+    api.post<{ mensaje: string }>(`/portal/cotizaciones/${id}/decision`, { decision, motivo, revision, aceptaCondiciones }),
   ordenes: () => api.get<MiOrden[]>('/portal/ordenes'),
   orden: (id: number) => api.get<MiOrdenDetalle>(`/portal/ordenes/${id}`),
 }

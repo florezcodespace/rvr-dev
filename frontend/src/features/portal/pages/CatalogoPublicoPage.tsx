@@ -48,7 +48,7 @@ export default function CatalogoPublicoPage() {
           </p>
         </div>
         <CatalogoServicios />
-        <BarraSolicitud destino={esCliente ? ROUTES.portalSolicitar : ROUTES.login} texto={esCliente ? 'Continuar con la solicitud' : 'Ingresar para enviar'} />
+        <BarraSolicitud destino={esCliente ? ROUTES.portalSolicitar : ROUTES.login} texto={esCliente ? 'Revisar mi cotización' : 'Ingresar para enviar'} />
         {!usuario && (
           <p className="mt-6 text-center text-[13px] text-fg-muted">
             ¿Aún no tiene cuenta? <Link to={ROUTES.registro} className="font-semibold text-link underline underline-offset-2">Regístrese</Link>: lo que elija aquí se conserva.

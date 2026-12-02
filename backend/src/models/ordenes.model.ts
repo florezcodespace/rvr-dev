@@ -179,6 +179,7 @@ export async function detalleOrden(id: number, conexion: Conexion = pool) {
       subtotal: i.subtotal,
       fechaAsignacion: iso(i.fecha_asignacion),
       estado: i.estado_item,
+      comentario: i.tipo_item === 'servicio' ? i.descripcion ?? '' : '',
       notas: i.notas_tecnico ?? '',
       cotizacionId: i.cotizacion_id,
     })),

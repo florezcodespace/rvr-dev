@@ -96,7 +96,7 @@ export default function AgendaPage() {
       <PageHeader
         eyebrow="Venta – Órdenes"
         titulo="Agendamiento"
-        descripcion="Calendario de visitas técnicas. Al agendar se ocupa la franja del técnico; al reprogramar o cancelar, se libera."
+        descripcion="Calendario de visitas técnicas. Reserva el tiempo de cada visita y consulta los intervalos libres del técnico."
         acciones={tiene('agenda.agendar') && <Button leadingIcon={<IconMas />} onClick={() => setAgendando('nuevo')}>Agendar visita</Button>}
       />
 
@@ -210,9 +210,9 @@ function SelectorFranja({ valor, onElegir, excluirTecnico }: { valor: FranjaLibr
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {franjas.map((f) => (
-                  <button key={f.id} type="button" onClick={() => onElegir(f)} aria-pressed={valor?.id === f.id}
+                  <button key={f.id + f.horaInicio} type="button" onClick={() => onElegir(f)} aria-pressed={valor?.id === f.id && valor.horaInicio === f.horaInicio}
                     className={cn('cursor-pointer rounded-[14px] border px-2.5 py-1 font-mono text-[12px] font-semibold transition-colors',
-                      valor?.id === f.id ? 'border-[var(--rvr-ring-border)] bg-primary text-on-primary' : 'border-border-base bg-surface hover:bg-surface-muted')}>
+                      valor?.id === f.id && valor.horaInicio === f.horaInicio ? 'border-[var(--rvr-ring-border)] bg-primary text-on-primary' : 'border-border-base bg-surface hover:bg-surface-muted')}>
                     {f.horaInicio}–{f.horaFin}
                   </button>
                 ))}
@@ -225,8 +225,16 @@ function SelectorFranja({ valor, onElegir, excluirTecnico }: { valor: FranjaLibr
   )
 }
 
+function Intervalo({ inicio, minutos, setInicio, setMinutos }: { inicio: string; minutos: string; setInicio: (v: string) => void; setMinutos: (v: string) => void }) {
+  const campo = 'mt-1 w-full rounded-xl border border-border-base bg-surface-raised p-2 text-fg'
+  return <div className="grid grid-cols-2 gap-3 text-sm">
+    <label>Inicio de la visita<input className={campo} type="time" value={inicio} onChange={e => setInicio(e.target.value)} /></label>
+    <label>Minutos a reservar<input className={campo} type="number" min={1} max={1440} value={minutos} onChange={e => setMinutos(e.target.value)} /></label>
+  </div>
+}
+
 /** Duración de una franja en minutos («08:00:00» – «10:00:00» → 120). */
-const minutosFranja = (f: FranjaLibre) => {
+const minutosFranja = (f: Pick<FranjaLibre, 'horaInicio' | 'horaFin'>) => {
   const m = (h: string) => { const [hh = 0, mm = 0] = h.split(':').map(Number); return hh * 60 + mm }
   return m(f.horaFin) - m(f.horaInicio)
 }
@@ -237,6 +245,8 @@ function FormAgendar({ abierto, ordenInicial, onCerrar, onHecho }: { abierto: bo
   const [ordenes, setOrdenes] = useState<OrdenAgendable[]>([])
   // Se monta al abrirse, así que el estado arranca limpio cada vez
   const [orden, setOrden] = useState(ordenInicial ? String(ordenInicial) : '')
+  const [inicio, setInicio] = useState('')
+  const [minutos, setMinutos] = useState('')
   const [franja, setFranja] = useState<FranjaLibre | null>(null)
   const [notas, setNotas] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -250,7 +260,7 @@ function FormAgendar({ abierto, ordenInicial, onCerrar, onHecho }: { abierto: bo
     setGuardando(true)
     setError(null)
     try {
-      const v = await agendaService.agendar({ ordenId: Number(orden), disponibilidadId: franja.id, notas: notas.trim() || null })
+      const v = await agendaService.agendar({ ordenId: Number(orden), disponibilidadId: franja.id, horaInicio: inicio, minutos: Number(minutos), notas: notas.trim() || null })
       mostrar({ tono: 'exito', mensaje: `Visita de ${v.orden.codigo} agendada con ${v.tecnico.nombre}` })
       onHecho()
     } catch (e) {
@@ -269,7 +279,10 @@ function FormAgendar({ abierto, ordenInicial, onCerrar, onHecho }: { abierto: bo
           label="Orden de servicio"
           placeholder="Busca por código, cliente o dirección…"
           valor={orden}
-          onChange={setOrden}
+          onChange={id => {
+            setOrden(id)
+            if (franja) setMinutos(String(ordenes.find(o => String(o.id) === id)?.duracionMin || minutosFranja(franja)))
+          }}
           vacio="Ninguna orden en proceso coincide con la búsqueda."
           opciones={ordenes.map((o) => ({
             valor: String(o.id),
@@ -281,7 +294,8 @@ function FormAgendar({ abierto, ordenInicial, onCerrar, onHecho }: { abierto: bo
             elegida.visitasPendientes ? `Ya tiene ${elegida.visitasPendientes} visita(s) pendiente(s).` : null,
           ].filter(Boolean).join(' ') || undefined : undefined}
         />
-        <SelectorFranja valor={franja} onElegir={setFranja} />
+        <SelectorFranja valor={franja} onElegir={f => { setFranja(f); setInicio(f?.horaInicio ?? ''); setMinutos(f ? String(elegida?.duracionMin || minutosFranja(f)) : '') }} />
+        {franja && <Intervalo inicio={inicio} minutos={minutos} setInicio={setInicio} setMinutos={setMinutos} />}
         {franja && elegida && elegida.duracionMin > minutosFranja(franja) && (
           <Alert tone="warning" title="El servicio dura más que la franja"
             description={`La franja es de ${formatearDuracion(minutosFranja(franja))} y el servicio toma ≈ ${formatearDuracion(elegida.duracionMin)}. Puede necesitar más de una visita o una franja más larga.`} />
@@ -298,6 +312,8 @@ function DetalleVisita({ visita, onCerrar, onHecho }: { visita: Visita | null; o
   const { tiene } = useAuth()
   const { mostrar } = useToast()
   const [modo, setModo] = useState<'ver' | 'reprogramar' | 'cumplida' | 'cancelada'>('ver')
+  const [inicio, setInicio] = useState('')
+  const [minutos, setMinutos] = useState('')
   const [franja, setFranja] = useState<FranjaLibre | null>(null)
   const [notas, setNotas] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -319,7 +335,7 @@ function DetalleVisita({ visita, onCerrar, onHecho }: { visita: Visita | null; o
     try {
       if (modo === 'reprogramar') {
         if (!franja) throw new Error('Selecciona la nueva franja.')
-        const v = await agendaService.reprogramar(visita.id, { disponibilidadId: franja.id, notas: notas.trim() || null })
+        const v = await agendaService.reprogramar(visita.id, { disponibilidadId: franja.id, horaInicio: inicio, minutos: Number(minutos), notas: notas.trim() || null })
         mostrar({ tono: 'exito', mensaje: v.tecnico.id !== visita.tecnico.id ? `Visita reasignada a ${v.tecnico.nombre}` : 'Visita reprogramada' })
       } else if (modo === 'cumplida' || modo === 'cancelada') {
         await agendaService.cambiarEstado(visita.id, modo, notas.trim() || null)
@@ -372,7 +388,8 @@ function DetalleVisita({ visita, onCerrar, onHecho }: { visita: Visita | null; o
         {modo === 'reprogramar' && (
           <>
             <Alert tone="info" title="La visita actual se conserva como «reprogramada»" description="Su franja se libera y se ocupa la nueva. Puedes elegir otro técnico para reasignarla." />
-            <SelectorFranja valor={franja} onElegir={setFranja} excluirTecnico={visita.tecnico.id} />
+            <SelectorFranja valor={franja} onElegir={f => { setFranja(f); setInicio(f?.horaInicio ?? ''); setMinutos(f ? String(visita.horaFin ? minutosFranja({ horaInicio: horaDe(visita.fechaProgramada), horaFin: visita.horaFin }) : minutosFranja(f)) : '') }} excluirTecnico={visita.tecnico.id} />
+            {franja && <Intervalo inicio={inicio} minutos={minutos} setInicio={setInicio} setMinutos={setMinutos} />}
             <AreaTexto label="Motivo del cambio (opcional)" value={notas} rows={2} maxLength={1000} onChange={(e) => setNotas(e.target.value)} />
           </>
         )}

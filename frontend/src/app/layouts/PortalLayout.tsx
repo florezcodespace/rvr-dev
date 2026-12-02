@@ -64,7 +64,7 @@ function BarraPortal() {
           <PanelNotificaciones textual />
           <button onClick={() => void logout()} className="hidden cursor-pointer rounded-xl px-2 py-2 text-fg-muted hover:bg-primary-soft lg:block">Salir</button>
           <Link to={ROUTES.portalSolicitar} className="pintura-boton boton-liquido inline-flex h-[42px] items-center rounded-[14px] px-3 text-on-primary sm:px-4">
-            Mi solicitud{unidades > 0 && ` (${unidades})`}
+            Mi cotización{unidades > 0 && ` (${unidades})`}
           </Link>
           <button ref={botonMenu} type="button" aria-expanded={abierto} aria-controls="menu-portal" onClick={() => setAbierto(!abierto)}
             className="h-11 rounded-[14px] border border-border-base bg-surface px-3 lg:hidden">{abierto ? 'Cerrar' : 'Menú'}</button>

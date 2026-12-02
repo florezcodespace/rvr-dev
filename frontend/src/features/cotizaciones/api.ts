@@ -1,3 +1,4 @@
+import type { RevisionOferta } from '@shared/components/pago/OfertaEmitida'
 import { api, type Conteos, type Pagina } from '@shared/lib/api'
 import type { EstadoCotizacion } from '@shared/domain/estados'
 
@@ -32,6 +33,7 @@ export interface CotizacionDetalle extends Omit<CotizacionResumen, 'cliente'> {
   cliente: { id: number; nombre: string; tipoDocumento: string; documento: string; telefono: string; correo: string; direccion: string; tieneCuenta: boolean }
   descripcion: string
   direccion: string
+  revisiones: RevisionOferta[]
   fechaRespuesta: string | null
   motivoRechazo: string
   respondidaPor: string | null
@@ -71,8 +73,8 @@ export const cotizacionesService = {
     api.post<CotizacionDetalle>('/cotizaciones', d),
   editar: (id: number, d: { descripcion: string | null; direccion: string | null; items: ItemEntrada[] }) =>
     api.put<CotizacionDetalle & { requiereReenvio: boolean }>(`/cotizaciones/${id}`, d),
-  enviar: (id: number) => api.post<CotizacionDetalle & { notificado: boolean }>(`/cotizaciones/${id}/enviar`),
-  decidir: (id: number, decision: 'aprobada' | 'rechazada', motivo: string | null) =>
-    api.post<CotizacionDetalle>(`/cotizaciones/${id}/decision`, { decision, motivo }),
+  enviar: (id: number, dias: number, condiciones: string) => api.post<CotizacionDetalle & { notificado: boolean }>(`/cotizaciones/${id}/enviar`, { dias, condiciones }),
+  decidir: (id: number, decision: 'aprobada' | 'rechazada', motivo: string | null, revision?: number, aceptaCondiciones?: boolean) =>
+    api.post<CotizacionDetalle>(`/cotizaciones/${id}/decision`, { decision, motivo, revision, aceptaCondiciones }),
   generarOrden: (cotizacionId: number) => api.post<{ id: number; codigo: string }>('/ordenes', { cotizacionId }),
 }

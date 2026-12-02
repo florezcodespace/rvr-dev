@@ -31,7 +31,7 @@ interface FilaVisita {
 const SELECT = `
   SELECT a.id, a.orden_id, o.codigo_orden, o.estado AS orden_estado, a.tecnico_id,
          trim(t.nombres || ' ' || t.apellidos) AS tecnico, a.fecha_programada, a.estado, a.notas,
-         a.disponibilidad_id, to_char(d.hora_fin, 'HH24:MI') AS hora_fin, a.fecha_inicio, a.fecha_fin,
+         a.disponibilidad_id, to_char(coalesce(a.fin_programado::time,d.hora_fin), 'HH24:MI') AS hora_fin, a.fecha_inicio, a.fecha_fin,
          trim(c.nombres || ' ' || c.apellidos) AS cliente, coalesce(q.direccion, c.direccion) AS direccion, c.telefono
     FROM agendamiento a
     JOIN orden o   ON o.id = a.orden_id
@@ -106,29 +106,32 @@ export function ordenesAgendables() {
 }
 
 /** Reserva una franja libre para una visita (CA_51_02 – CA_51_04). */
-async function reservarFranja(tx: pg.PoolClient, franjaId: number) {
-  const f = await unaFila<{ id: number; tecnico_id: number; fecha: string; hora_inicio: string; estado: string; tecnico_estado: string; futura: boolean }>(
-    `SELECT d.id, d.tecnico_id, d.fecha::text AS fecha, d.hora_inicio::text AS hora_inicio, d.estado, t.estado AS tecnico_estado,
-            (d.fecha + d.hora_inicio) > now() AS futura
-       FROM disponibilidad d JOIN tecnico t ON t.id = d.tecnico_id
-      WHERE d.id = $1 FOR UPDATE OF d`,
-    [franjaId], tx)
-  if (!f) throw noEncontrado('esa franja de disponibilidad')
-  if (f.tecnico_estado !== 'activo') throw regla('TECNICO_INACTIVO', 'El técnico está inactivo: no se le pueden agendar visitas.')
-  if (f.estado !== 'disponible') throw regla('FRANJA_NO_DISPONIBLE', `Esa franja está ${f.estado}: elige otra.`)
-  if (!f.futura) throw regla('FRANJA_PASADA', 'Esa franja ya pasó: elige una fecha y hora futuras.')
-  // CA_51_03 · el técnico no puede tener otra visita a la misma hora
-  const choque = await unaFila(
-    `SELECT 1 FROM agendamiento WHERE tecnico_id = $1 AND estado = 'pendiente' AND fecha_programada = $2::date + $3::time`,
-    [f.tecnico_id, f.fecha, f.hora_inicio], tx)
-  if (choque) throw regla('TECNICO_OCUPADO', 'El técnico ya tiene otra visita agendada en esa fecha y hora.')
-  // CA_51_04 / CA_30_03 · la franja pasa a «ocupada»
-  await consultar(`UPDATE disponibilidad SET estado = 'ocupada', motivo = NULL WHERE id = $1`, [franjaId], tx)
+const intervalo = {
+  horaInicio: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  minutos: z.number().int().min(1).max(1440).optional(),
+}
+
+async function reservarFranja(tx: pg.PoolClient, d: { disponibilidadId: number; horaInicio?: string; minutos?: number }) {
+  const franja = await unaFila<{ tecnico_id: number }>('SELECT tecnico_id FROM disponibilidad WHERE id=$1 FOR UPDATE', [d.disponibilidadId], tx)
+  if (!franja) throw noEncontrado('esa franja de disponibilidad')
+  const f = await unaFila<{ id: number; tecnico_id: number; inicio: string; fin: string }>(
+    `SELECT d.id,d.tecnico_id,res.inicio::text,res.fin::text
+       FROM disponibilidad d JOIN tecnico t ON t.id=d.tecnico_id
+       CROSS JOIN LATERAL (SELECT d.fecha+coalesce($2::time,d.hora_inicio) AS inicio) h
+       CROSS JOIN LATERAL (SELECT h.inicio,coalesce(h.inicio + $3::int * interval '1 minute',d.fecha+d.hora_fin) AS fin) res
+       JOIN v_intervalos_libres l ON l.id=d.id AND res.inicio>=l.inicio AND res.fin<=l.fin
+      WHERE d.id=$1 AND t.estado='activo' AND res.inicio>localtimestamp AND res.fin>res.inicio`,
+    [d.disponibilidadId,d.horaInicio ?? null,d.minutos ?? null], tx)
+  if (!f) throw regla('FRANJA_NO_DISPONIBLE', 'Ese intervalo ya no está disponible. Revisa el horario y la duración.')
+  await consultar("UPDATE disponibilidad SET estado='ocupada', motivo=NULL WHERE id=$1", [f.id], tx)
   return f
 }
 
 async function liberarFranja(tx: pg.PoolClient, franjaId: number | null) {
-  if (franjaId) await consultar(`UPDATE disponibilidad SET estado = 'disponible' WHERE id = $1 AND estado = 'ocupada'`, [franjaId], tx)
+  if (!franjaId) return
+  await consultar('SELECT id FROM disponibilidad WHERE id=$1 FOR UPDATE', [franjaId], tx)
+  await consultar(`UPDATE disponibilidad SET estado='disponible' WHERE id=$1 AND estado='ocupada'
+    AND NOT EXISTS (SELECT 1 FROM agendamiento WHERE disponibilidad_id=$1 AND estado IN ('pendiente','cumplida'))`, [franjaId], tx)
 }
 
 async function avisarVisita(tx: pg.PoolClient, visitaId: number, titulo: string) {
@@ -148,6 +151,7 @@ async function avisarVisita(tx: pg.PoolClient, visitaId: number, titulo: string)
 
 export const datosAgendar = z.object({
   ordenId: z.coerce.number({ error: 'Selecciona la orden' }).int().positive('Selecciona la orden'),
+  ...intervalo,
   disponibilidadId: z.coerce.number({ error: 'Selecciona la franja' }).int().positive('Selecciona la franja del técnico'),
   notas: textoOpcional(1000),
 })
@@ -158,11 +162,11 @@ export async function agendar(d: z.infer<typeof datosAgendar>, usuarioId: number
     const orden = await unaFila<{ estado: string }>(`SELECT estado FROM orden WHERE id = $1`, [d.ordenId], tx)
     if (!orden) throw noEncontrado('esa orden')
     if (['finalizada', 'cancelada'].includes(orden.estado)) throw regla('ORDEN_CERRADA', 'La orden está cerrada: no se le pueden agendar visitas.')
-    const f = await reservarFranja(tx, d.disponibilidadId)
+    const f = await reservarFranja(tx, d)
     const nueva = await unaFila<{ id: number }>(
-      `INSERT INTO agendamiento (orden_id, tecnico_id, fecha_programada, estado, notas, disponibilidad_id)
-       VALUES ($1, $2, $3::date + $4::time, 'pendiente', $5, $6) RETURNING id`,
-      [d.ordenId, f.tecnico_id, f.fecha, f.hora_inicio, d.notas, f.id], tx)
+      `INSERT INTO agendamiento (orden_id, tecnico_id, fecha_programada, fin_programado, estado, notas, disponibilidad_id)
+       VALUES ($1, $2, $3::timestamp, $4::timestamp, 'pendiente', $5, $6) RETURNING id`,
+      [d.ordenId, f.tecnico_id, f.inicio, f.fin, d.notas, f.id], tx)
     await consultar(`INSERT INTO historial_orden (orden_id, descripcion, usuario_id) VALUES ($1, $2, $3)`,
       [d.ordenId, 'Visita técnica agendada', usuarioId], tx)
     await avisarVisita(tx, nueva!.id, 'Nueva visita agendada')
@@ -172,6 +176,7 @@ export async function agendar(d: z.infer<typeof datosAgendar>, usuarioId: number
 }
 
 export const datosReprogramar = z.object({
+  ...intervalo,
   disponibilidadId: z.coerce.number({ error: 'Selecciona la nueva franja' }).int().positive('Selecciona la nueva franja'),
   notas: textoOpcional(1000),
 })
@@ -191,11 +196,11 @@ export async function reprogramar(id: number, d: z.infer<typeof datosReprogramar
       `UPDATE agendamiento SET estado = 'reprogramada', notas = coalesce(notas || ' · ', '') || $2 WHERE id = $1`,
       [id, d.notas ? `Reprogramada: ${d.notas}` : 'Reprogramada'], tx)
     await liberarFranja(tx, v.disponibilidad_id)
-    const f = await reservarFranja(tx, d.disponibilidadId)
+    const f = await reservarFranja(tx, d)
     const fila = await unaFila<{ id: number }>(
-      `INSERT INTO agendamiento (orden_id, tecnico_id, fecha_programada, estado, notas, disponibilidad_id)
-       VALUES ($1, $2, $3::date + $4::time, 'pendiente', $5, $6) RETURNING id`,
-      [v.orden_id, f.tecnico_id, f.fecha, f.hora_inicio, d.notas, f.id], tx)
+      `INSERT INTO agendamiento (orden_id, tecnico_id, fecha_programada, fin_programado, estado, notas, disponibilidad_id)
+       VALUES ($1, $2, $3::timestamp, $4::timestamp, 'pendiente', $5, $6) RETURNING id`,
+      [v.orden_id, f.tecnico_id, f.inicio, f.fin, d.notas, f.id], tx)
     const cambio = f.tecnico_id !== v.tecnico_id ? 'Visita reasignada a otro técnico' : 'Visita reprogramada'
     await consultar(`INSERT INTO historial_orden (orden_id, descripcion, usuario_id) VALUES ($1, $2, $3)`,
       [v.orden_id, cambio, usuarioId], tx)

@@ -6,6 +6,7 @@ import { storage } from '@shared/lib/storage'
  * al inicio de sesión: el cliente elige sin cuenta y envía después de entrar.
  */
 export interface ItemCarrito {
+  comentario?: string
   servicioId: number
   nombre: string
   categoria: string
@@ -58,12 +59,16 @@ export function useCarrito() {
     [guardar],
   )
 
+  const comentar = (servicioId: number, comentario: string) =>
+    guardar(leer().map((item) => item.servicioId === servicioId ? { ...item, comentario } : item))
+
   const quitar = useCallback((servicioId: number) => guardar(leer().filter((i) => i.servicioId !== servicioId)), [guardar])
   const vaciar = useCallback(() => guardar([]), [guardar])
 
   return {
     items,
     agregar,
+    comentar,
     cambiarCantidad,
     quitar,
     vaciar,

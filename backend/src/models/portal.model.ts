@@ -2,12 +2,12 @@ import { camposEmpresa, guardarEmpresa, validarEmpresa } from '../utils/empresa.
 import { z } from 'zod'
 import { consultar, enTransaccion, unaFila } from '../db.js'
 import { notificarConPermiso } from '../utils/avisos.js'
-import { correoRequerido, iso, numeroCotizacion, telefono, textoOpcional, textoRequerido } from '../utils/comun.js'
+import { correoRequerido, iso, numeroCotizacion, telefono, textoRequerido } from '../utils/comun.js'
 import { ErrorHttp, noEncontrado, regla } from '../utils/errores.js'
 import { describirDetalle } from '../utils/pagos.js'
 import { cuentaPorId } from './auth.model.js'
 import { datosComprobante, guardarComprobante } from './comprobantes.model.js'
-import { detalleCotizacion, guardarDetalle, registrarDecision } from './cotizaciones.model.js'
+import { datosDecision, detalleCotizacion, guardarDetalle, registrarDecision } from './cotizaciones.model.js'
 import { garantiaDeOrden, reclamarGarantia } from './garantias.model.js'
 import { detalleOrden } from './ordenes.model.js'
 
@@ -136,10 +136,14 @@ export async function miCotizacion(clienteId: number, id: number) {
   // CA_79_04 · nunca la de otro cliente
   if (cot.cliente.id !== clienteId) throw noEncontrado('esa cotización')
   const valorada = cot.estado !== 'solicitada'
+  const emitida = valorada ? cot.revisiones[0]?.documento : undefined
   return {
     ...cot,
-    montoTotal: valorada ? cot.montoTotal : null,
-    detalle: cot.detalle.map((i) => ({ ...i, precioUnitario: valorada ? i.precioUnitario : null, subtotal: valorada ? i.subtotal : null, precioActual: undefined })),
+    cliente: { ...cot.cliente, nombre: emitida?.cliente ?? cot.cliente.nombre, documento: emitida?.documento ?? cot.cliente.documento },
+    descripcion: emitida?.alcance ?? cot.descripcion,
+    direccion: emitida?.direccion ?? cot.direccion,
+    montoTotal: valorada ? emitida?.total ?? cot.montoTotal : null,
+    detalle: emitida ? emitida.items.map(i => ({ ...i, descripcion: i.comentario })) : cot.detalle.map((i) => ({ ...i, precioUnitario: valorada ? i.precioUnitario : null, subtotal: valorada ? i.subtotal : null, precioActual: undefined })),
     respondidaPor: undefined,
   }
 }
@@ -148,6 +152,7 @@ export const datosSolicitud = z.object({
   items: z
     .array(z.object({
       servicioId: z.coerce.number().int().positive(),
+      comentario: z.string().trim().max(255).optional(),
       cantidad: z.coerce.number().int().min(1, 'La cantidad debe ser al menos 1').max(50, 'Máximo 50 unidades por servicio'),
     }))
     .min(1, 'Selecciona al menos un servicio')
@@ -168,8 +173,14 @@ export async function solicitar(clienteId: number, d: z.infer<typeof datosSolici
   // CA_83_02 · un cliente inactivo no puede solicitar servicios
   if (cliente?.estado !== 'activo') throw regla('CLIENTE_INACTIVO', 'Tu cuenta de cliente está inactiva.')
 
-  const unicos = new Map<number, number>()
-  for (const i of d.items) unicos.set(i.servicioId, (unicos.get(i.servicioId) ?? 0) + i.cantidad)
+  const unicos = new Map<number, { cantidad: number; comentario: string }>()
+  for (const i of d.items) {
+    const previo = unicos.get(i.servicioId)
+    const cantidad = (previo?.cantidad ?? 0) + i.cantidad
+    const comentario = [...new Set([previo?.comentario, i.comentario].filter(Boolean))].join('\n')
+    if (cantidad > 50 || comentario.length > 255) throw regla('DETALLE_INVALIDO', 'Revisa la cantidad o los comentarios del servicio repetido.')
+    unicos.set(i.servicioId, { cantidad, comentario })
+  }
   const activos = await consultar<{ id: number }>(`SELECT id FROM servicio WHERE id = ANY($1::int[]) AND estado = 'activo'`, [[...unicos.keys()]])
   if (activos.length !== unicos.size) throw regla('SERVICIO_INACTIVO', 'Uno de los servicios ya no está disponible. Actualiza el catálogo.')
 
@@ -178,7 +189,7 @@ export async function solicitar(clienteId: number, d: z.infer<typeof datosSolici
       `INSERT INTO cotizacion (cliente_id, estado, origen, descripcion, direccion)
        VALUES ($1, 'solicitada', 'cliente', $2, $3) RETURNING id`,
       [clienteId, d.descripcion, d.direccion], tx)
-    await guardarDetalle(tx, fila!.id, [...unicos].map(([servicioId, cantidad]) => ({ tipo: 'servicio' as const, servicioId, cantidad })), false)
+    await guardarDetalle(tx, fila!.id, [...unicos].map(([servicioId, detalle]) => ({ tipo: 'servicio' as const, servicioId, ...detalle })), false)
     await notificarConPermiso('cotizaciones.editar', {
       titulo: 'Nueva solicitud de cotización',
       mensaje: `${cliente.nombre} solicitó ${unicos.size} servicio(s) desde el portal.`,
@@ -189,13 +200,13 @@ export async function solicitar(clienteId: number, d: z.infer<typeof datosSolici
   return { id, numero: numeroCotizacion(id), mensaje: 'Recibimos tu solicitud. Te avisaremos cuando la cotización esté lista.' }
 }
 
-export const datosDecision = z.object({ decision: z.enum(['aprobada', 'rechazada']), motivo: textoOpcional(255) })
+export { datosDecision }
 
 /** HU_80 · Aprobar o rechazar mi cotización (CA_80_05: la decisión no se cambia). */
 export async function decidir(clienteId: number, id: number, d: z.infer<typeof datosDecision>, usuarioId: number) {
   const cot = await detalleCotizacion(id)
   if (cot.cliente.id !== clienteId) throw noEncontrado('esa cotización')
-  await registrarDecision(id, d.decision, d.motivo, usuarioId, 'cliente')
+  await registrarDecision(id, d.decision, d.motivo, usuarioId, 'cliente', d.revision, d.aceptaCondiciones)
   return {
     mensaje: d.decision === 'aprobada'
       ? 'Aprobaste la cotización. RvR Tecnologías generará tu orden de servicio y te contactará para agendar la visita.'

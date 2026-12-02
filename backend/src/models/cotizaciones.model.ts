@@ -77,15 +77,20 @@ const aResumen = (f: FilaCot) => ({
 })
 
 /** HU_41 · Ver detalle (también lo usa el portal del cliente). */
+interface DocumentoOferta {
+  cliente: string; documento: string; direccion: string; alcance: string; total: number; adicional: boolean
+  items: { id: number; nombre: string; tipo: string; categoria: string; comentario: string; cantidad: number; precioUnitario: number; subtotal: number; duracionMin: number }[]
+}
+
 export async function detalleCotizacion(id: number, conexion: Conexion = pool) {
   const f = await unaFila<FilaCot>(`${SELECT_COT} WHERE q.id = $1`, [id], conexion)
   if (!f) throw noEncontrado('esa cotización')
   const items = await consultar<{
     id: number; tipo_item: string; servicio_id: number | null; servicio: string | null; categoria: string | null
-    descripcion: string | null; cantidad: number; precio_unitario: number; subtotal: number; precio_actual: number | null
+    descripcion: string | null; cantidad: number; precio_unitario: number; subtotal: number; precio_actual: number | null; minutos: number
   }>(
     `SELECT dc.id, dc.tipo_item, dc.servicio_id, s.nombre AS servicio, s.categoria, dc.descripcion,
-            dc.cantidad, dc.precio_unitario, dc.subtotal, s.precio_base AS precio_actual
+            dc.cantidad, dc.precio_unitario, dc.subtotal, s.precio_base AS precio_actual, coalesce(s.duracion_estimada_min, 0) AS minutos
        FROM detalle_cotizacion dc
        LEFT JOIN servicio s ON s.id = dc.servicio_id
       WHERE dc.cotizacion_id = $1
@@ -94,6 +99,9 @@ export async function detalleCotizacion(id: number, conexion: Conexion = pool) {
     conexion,
   )
   return {
+    revisiones: await consultar<{ numero: number; emitida: Date; vence: string; condiciones: string; documento: DocumentoOferta; vencida: boolean }>(
+      `SELECT numero, emitida, vence::text, condiciones, documento, vence < (now() AT TIME ZONE 'America/Bogota')::date AS vencida,
+              decision, actor, decidida FROM cotizacion_revision WHERE cotizacion_id = $1 ORDER BY numero DESC`, [id], conexion),
     ...aResumen(f),
     cliente: {
       id: f.cliente_id, nombre: f.cliente, tipoDocumento: f.tipo_documento, documento: f.documento, telefono: f.telefono ?? '',
@@ -111,6 +119,7 @@ export async function detalleCotizacion(id: number, conexion: Conexion = pool) {
       nombre: i.tipo_item === 'servicio' ? (i.servicio ?? 'Servicio') : (i.descripcion ?? 'Repuesto'),
       categoria: i.categoria ?? '',
       descripcion: i.descripcion ?? '',
+      duracionMin: i.minutos,
       cantidad: i.cantidad,
       precioUnitario: i.precio_unitario,
       subtotal: i.subtotal,
@@ -126,6 +135,7 @@ export async function detalleCotizacion(id: number, conexion: Conexion = pool) {
 export const itemCotizacion = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('servicio'),
+    comentario: z.string().trim().max(255).optional(),
     servicioId: z.coerce.number().int().positive('Selecciona el servicio'),
     cantidad: z.coerce.number().int().min(1, 'La cantidad debe ser al menos 1').max(999),
   }),
@@ -153,11 +163,12 @@ export async function guardarDetalle(
   items: ItemCotizacion[],
   valorar: boolean,
 ) {
-  const previos = await consultar<{ servicio_id: number; precio_unitario: number }>(
-    `SELECT servicio_id, precio_unitario FROM detalle_cotizacion WHERE cotizacion_id = $1 AND servicio_id IS NOT NULL`,
+  const previos = await consultar<{ servicio_id: number; precio_unitario: number; descripcion: string | null }>(
+    `SELECT servicio_id, precio_unitario, descripcion FROM detalle_cotizacion WHERE cotizacion_id = $1 AND servicio_id IS NOT NULL`,
     [cotizacionId],
     tx,
   )
+  const notasPrevias = new Map(previos.map((p) => [p.servicio_id, p.descripcion]))
   const precioPrevio = new Map(previos.map((p) => [p.servicio_id, p.precio_unitario]))
 
   const ids = items.filter((i) => i.tipo === 'servicio').map((i) => (i as { servicioId: number }).servicioId)
@@ -179,9 +190,9 @@ export async function guardarDetalle(
       }
       const precio = !valorar ? 0 : previo && previo > 0 ? previo : s.precio_base
       await consultar(
-        `INSERT INTO detalle_cotizacion (cotizacion_id, servicio_id, cantidad, precio_unitario, tipo_item)
-         VALUES ($1, $2, $3, $4, 'servicio')`,
-        [cotizacionId, item.servicioId, item.cantidad, precio],
+        `INSERT INTO detalle_cotizacion (cotizacion_id, servicio_id, cantidad, precio_unitario, tipo_item, descripcion)
+         VALUES ($1, $2, $3, $4, 'servicio', $5)`,
+        [cotizacionId, item.servicioId, item.cantidad, precio, (valorar ? notasPrevias.get(item.servicioId) : item.comentario) || null],
         tx,
       )
     } else {
@@ -206,6 +217,8 @@ export async function registrarDecision(
   motivoRechazo: string | null,
   usuarioId: number,
   quien: 'cliente' | 'administrador',
+  revision?: number,
+  aceptaCondiciones?: boolean,
 ) {
   return enTransaccion(async (tx) => {
     const cot = await unaFila<{ estado: string; orden_id: number | null; cliente_id: number; monto_total: number }>(
@@ -221,6 +234,17 @@ export async function registrarDecision(
         cot.estado === 'solicitada'
           ? 'La cotización aún no ha sido enviada al cliente.'
           : `La cotización ya fue ${cot.estado}: la decisión no se puede cambiar.`)
+    }
+
+    const vigente = await unaFila<{ numero: number; vencida: boolean }>(
+      `SELECT numero, vence < (now() AT TIME ZONE 'America/Bogota')::date AS vencida FROM cotizacion_revision
+       WHERE cotizacion_id = $1 ORDER BY numero DESC LIMIT 1`, [id], tx)
+    if (vigente) {
+      if (vigente.numero !== revision) throw regla('REVISION_DISTINTA', 'La oferta cambió. Actualiza la página para revisar la nueva versión.')
+      if (decision === 'aprobada' && vigente.vencida) throw regla('OFERTA_VENCIDA', 'La cotización venció. Solicita una actualización a RvR.')
+      if (decision === 'aprobada' && !aceptaCondiciones) throw regla('FALTAN_CONDICIONES', 'Confirma la aceptación de las condiciones de esta revisión.')
+      await consultar(`UPDATE cotizacion_revision SET decision=$3, actor=$4, usuario_id=$5, decidida=now() WHERE cotizacion_id=$1 AND numero=$2`,
+        [id, revision, decision, quien, usuarioId], tx)
     }
 
     await consultar(
@@ -366,12 +390,10 @@ export async function registrar(d: z.infer<typeof datosCotizacion>) {
  * CA_39_04 · si ya se había enviado, vuelve a «solicitada» y hay que reenviarla.
  */
 export async function editar(id: number, d: z.infer<typeof datosEdicion>) {
-  const actual = await detalleCotizacion(id)
-  if (!actual.editable) {
-    throw regla('NO_EDITABLE', `Una cotización ${actual.estado} no se puede editar.`)
-  }
-  const requiereReenvio = actual.estado === 'pendiente'
-  await enTransaccion(async (tx) => {
+  const requiereReenvio = await enTransaccion(async (tx) => {
+    await consultar('SELECT id FROM cotizacion WHERE id=$1 FOR UPDATE', [id], tx)
+    const actual = await detalleCotizacion(id, tx)
+    if (!actual.editable) throw regla('NO_EDITABLE', 'Esta cotización ya fue decidida.')
     await consultar(
       `UPDATE cotizacion SET descripcion = $2, direccion = $3,
               estado = 'solicitada'
@@ -380,21 +402,32 @@ export async function editar(id: number, d: z.infer<typeof datosEdicion>) {
       tx,
     )
     await guardarDetalle(tx, id, d.items, true)
+    return actual.estado === 'pendiente'
   })
   return { ...(await detalleCotizacion(id)), requiereReenvio }
 }
 
 /** HU_81 · Enviar la cotización al cliente */
-export async function enviar(id: number) {
-  const actual = await detalleCotizacion(id)
-  // CA_81_04 · aprobada o rechazada no se reenvía
-  if (!actual.editable) throw regla('ESTADO_INVALIDO', `Una cotización ${actual.estado} no se puede enviar nuevamente.`)
-  // CA_81_01 · valorada, con ítems y total mayor que cero
-  if (actual.detalle.length === 0) throw regla('SIN_ITEMS', 'La cotización no tiene ítems.')
-  if (!actual.valorada || actual.montoTotal <= 0) {
-    throw regla('SIN_VALORAR', 'Valora todos los ítems (precio mayor que cero) antes de enviarla.')
-  }
-  await enTransaccion(async (tx) => {
+const parametrosEnvio = z.object({
+  dias: z.number().int().min(1).max(365),
+  condiciones: z.string().trim().min(1).max(4000),
+})
+export async function enviar(id: number, parametros: unknown) {
+  const notificado = await enTransaccion(async (tx) => {
+    await consultar('SELECT id FROM cotizacion WHERE id=$1 FOR UPDATE', [id], tx)
+    const actual = await detalleCotizacion(id, tx)
+    if (!actual.editable) throw regla('ESTADO_INVALIDO', 'Esta cotización ya fue decidida.')
+    if (!actual.valorada || actual.montoTotal <= 0) throw regla('SIN_VALORAR', 'Valora los ítems antes de enviarla.')
+    const { dias, condiciones } = parametrosEnvio.parse(parametros)
+    const documento: DocumentoOferta = {
+      cliente: actual.cliente.nombre, documento: actual.cliente.documento, direccion: actual.direccion,
+      alcance: actual.descripcion, total: actual.montoTotal, adicional: Boolean(actual.ordenOrigen),
+      items: actual.detalle.map(({ id, nombre, tipo, categoria, descripcion, cantidad, precioUnitario, subtotal, duracionMin }) =>
+        ({ id, nombre, tipo, categoria, comentario: tipo === 'servicio' ? descripcion : '', cantidad, precioUnitario, subtotal, duracionMin })),
+    }
+    await consultar(`INSERT INTO cotizacion_revision (cotizacion_id, numero, vence, condiciones, documento)
+      VALUES ($1,$2,(now() AT TIME ZONE 'America/Bogota')::date + $3::int,$4,$5::jsonb)`,
+      [id,(actual.revisiones[0]?.numero ?? 0) + 1,dias,condiciones,JSON.stringify(documento)], tx)
     // CA_81_02 · pasa a «pendiente» y registra la fecha de envío
     await consultar(`UPDATE cotizacion SET estado = 'pendiente', fecha_envio = now() WHERE id = $1`, [id], tx)
     // CA_81_03 · se notifica al cliente
@@ -403,11 +436,12 @@ export async function enviar(id: number) {
       mensaje: `RvR Tecnologías te envió la cotización ${actual.numero} por ${actual.montoTotal.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })}.`,
       enlace: `/portal/cotizaciones/${id}`,
     }, tx)
+    return actual.cliente.tieneCuenta
   })
   return {
     ...(await detalleCotizacion(id)),
-    notificado: actual.cliente.tieneCuenta,
+    notificado,
   }
 }
 
-export const datosDecision = z.object({ decision: z.enum(['aprobada', 'rechazada']), motivo: textoOpcional(255) })
+export const datosDecision = z.object({ decision: z.enum(['aprobada', 'rechazada']), motivo: textoOpcional(255), revision: z.number().int().positive().optional(), aceptaCondiciones: z.boolean().optional() })

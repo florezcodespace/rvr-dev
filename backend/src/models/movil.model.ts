@@ -95,7 +95,7 @@ export async function orden(id: number, tecnicoId: number) {
     transiciones: TRANSICIONES_TECNICO[o.estado],
     observaciones: o.observaciones,
     cliente: o.cliente,
-    items: o.items.map((i) => ({ id: i.id, tipo: i.tipo, nombre: i.nombre, cantidad: i.cantidad, estado: i.estado, notas: i.notas })),
+    items: o.items.map((i) => ({ id: i.id, tipo: i.tipo, nombre: i.nombre, cantidad: i.cantidad, estado: i.estado, comentario: i.comentario, notas: i.notas })),
     visitas: o.visitas.filter((v) => v.tecnico.id === tecnicoId),
     reporteTecnico: o.reporteTecnico,
     // Móvil CA_11_04 · el técnico consulta si la recotización fue aprobada o rechazada

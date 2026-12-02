@@ -1,3 +1,5 @@
+import { CONTACTO } from '@features/landing/datos'
+import { OfertaEmitida, PdfHistorico } from '@shared/components/pago/OfertaEmitida'
 import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { DETALLE, ROUTES } from '@app/routes/paths'
@@ -29,6 +31,8 @@ export default function MiCotizacionPage() {
   if (error) return <Alert tone="danger" title="No encontramos esa cotización" description={error} />
   if (!c) return <SkeletonKpis />
 
+  const revision = c.revisiones[0]
+  const vencida = c.estado === 'pendiente' && revision?.vencida
   const total = c.montoTotal ?? 0
   const anticipo = Math.round(total / 2)
   const pendiente = c.estado === 'pendiente'
@@ -74,6 +78,8 @@ export default function MiCotizacionPage() {
         </div>
       </PanelTinta>
 
+      {revision ? <OfertaEmitida key={c.id} numero={c.numero} revisiones={c.revisiones} /> : <PdfHistorico oferta={c} />}
+      {vencida && <Alert tone="warning" title="La oferta está vencida" description={<a className="underline" href={`mailto:${CONTACTO.correo}?subject=${encodeURIComponent('Actualizar cotización ' + c.numero)}`}>Solicitar actualización por correo a RvR</a>} />}
       {c.estado === 'solicitada' && <Alert tone="info" title="Estamos valorando tu solicitud" description="Un técnico revisa lo que pediste. Te avisaremos aquí cuando la cotización esté lista." />}
       {c.estado === 'aprobada' && (
         <Alert tone="success" title="Aprobaste esta cotización"
@@ -98,6 +104,7 @@ export default function MiCotizacionPage() {
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="block text-[14.5px] font-bold text-fg">{i.nombre}</span>
+                        {i.tipo === 'servicio' && i.descripcion && <span className="mt-1 block whitespace-pre-wrap break-words text-xs text-fg-muted">Detalles del servicio: {i.descripcion}</span>}
                   <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12.5px] text-fg-subtle">
                     <span className={cn('rounded-full px-2 py-px text-[11.5px] font-bold uppercase', i.tipo === 'servicio' ? 'bg-primary-soft text-primary-on-soft' : 'bg-warning-soft text-warning-fg')}>{i.tipo}</span>
                     {i.cantidad} × {i.precioUnitario === null ? 'por valorar' : formatearMoneda(i.precioUnitario)}
@@ -119,10 +126,9 @@ export default function MiCotizacionPage() {
             <section className="vidrio anim-entrada flex flex-col gap-4 rounded-[24px] border-2 border-[var(--rvr-ring-border)] p-5 lg:sticky lg:top-24">
               <div>
                 <h2 className="m-0 text-[17px] font-bold text-fg">¿La apruebas?</h2>
-                <p className="m-0 mt-1 text-[13.5px] text-fg-muted">Si la apruebas, RvR crea tu orden de servicio y te contacta para agendar la visita.</p>
+                <p className="m-0 mt-1 text-[13.5px] text-fg-muted">{c.ordenOrigen ? 'Al aprobar, el adicional se incorpora a tu orden actual.' : 'Si la apruebas, RvR puede generar tu orden de servicio.'}</p>
               </div>
-              {/* Cómo se paga: 50 / 50 */}
-              <div className="flex flex-col gap-2 rounded-[18px] bg-surface-muted p-4">
+              {!c.ordenOrigen && <div className="flex flex-col gap-2 rounded-[18px] bg-surface-muted p-4">
                 <div className="flex h-2.5 overflow-hidden rounded-full">
                   <span className="w-1/2 bg-primary" />
                   <span className="w-1/2 bg-[var(--rvr-track)]" />
@@ -135,8 +141,8 @@ export default function MiCotizacionPage() {
                   <span><span className="block font-semibold text-fg">Saldo</span><span className="text-fg-subtle">al terminar el servicio</span></span>
                   <span className="font-display text-[16px] font-extrabold text-fg">{formatearMoneda(total - anticipo)}</span>
                 </div>
-              </div>
-              <Button size="lg" fullWidth liquido leadingIcon={<IconCheck />} onClick={() => setDecision('aprobada')}>Aprobar cotización</Button>
+              </div>}
+              <Button size="lg" fullWidth liquido leadingIcon={<IconCheck />} disabled={vencida} onClick={() => setDecision('aprobada')}>Aprobar cotización</Button>
               <Button variant="ghost" fullWidth leadingIcon={<IconX />} onClick={() => setDecision('rechazada')}>No por ahora, rechazar</Button>
             </section>
           )}
@@ -172,11 +178,12 @@ export default function MiCotizacionPage() {
       <ConfirmarAccion
         abierto={decision === 'aprobada'}
         titulo="¿Aprobar la cotización?"
-        descripcion={`Autorizas el servicio por ${c.montoTotal !== null ? formatearMoneda(c.montoTotal) : ''}. Para iniciar se requiere un anticipo del 50 % (${formatearMoneda(anticipo)}). Una vez aprobada no se puede cambiar.`}
-        textoConfirmar="Sí, aprobar"
+        descripcion={c.ordenOrigen ? `Autorizas un adicional por ${formatearMoneda(total)} para tu orden.` : `Autorizas el servicio por ${c.montoTotal !== null ? formatearMoneda(c.montoTotal) : ''}. Para iniciar se requiere un anticipo del 50 % (${formatearMoneda(anticipo)}). Una vez aprobada no se puede cambiar.`}
+        detalle={revision && <div className="text-sm"><strong>Condiciones de la revisión {revision.numero}</strong><p className="my-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{revision.condiciones}</p></div>}
+        textoConfirmar={revision ? "Aceptar condiciones y aprobar" : "Sí, aprobar"}
         onCerrar={() => setDecision(null)}
         onConfirmar={async () => {
-          const r = await portalService.decidir(c.id, 'aprobada', null)
+          const r = await portalService.decidir(c.id, 'aprobada', null, revision?.numero, Boolean(revision))
           mostrar({ tono: 'exito', mensaje: r.mensaje })
           recargar()
         }}
@@ -190,7 +197,7 @@ export default function MiCotizacionPage() {
         pedirMotivo="¿Por qué la rechazas? (opcional)"
         onCerrar={() => setDecision(null)}
         onConfirmar={async (motivo) => {
-          const r = await portalService.decidir(c.id, 'rechazada', motivo || null)
+          const r = await portalService.decidir(c.id, 'rechazada', motivo || null, revision?.numero)
           mostrar({ tono: 'exito', mensaje: r.mensaje })
           recargar()
         }}

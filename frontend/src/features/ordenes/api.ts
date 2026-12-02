@@ -23,7 +23,7 @@ export interface OrdenDetalle extends Omit<OrdenResumen, 'cliente'> {
   observaciones: string
   cliente: { id: number; nombre: string; documento: string; telefono: string; direccion: string } | null
   transiciones: EstadoOrden[]
-  items: { id: number; tipo: 'servicio' | 'repuesto'; nombre: string; cantidad: number; precioUnitario: number; subtotal: number; fechaAsignacion: string; estado: EstadoItem; notas: string; cotizacionId: number }[]
+  items: { id: number; tipo: 'servicio' | 'repuesto'; nombre: string; cantidad: number; precioUnitario: number; subtotal: number; fechaAsignacion: string; estado: EstadoItem; notas: string; comentario: string; cotizacionId: number }[]
   totalItems: number
   visitas: { id: number; tecnico: { id: number; nombre: string; telefono: string }; fechaProgramada: string; estado: EstadoVisita; notas: string; inicio: string | null; fin: string | null }[]
   reporteTecnico: {

@@ -131,10 +131,14 @@ const valorada = (await pedir('PUT', `/cotizaciones/${sol.id}`, { token: A, cuer
 } })).datos
 ok(valorada.montoTotal === 120000 * 2 + 70000 + 95000, `CA_36_04 total calculado (${valorada.montoTotal})`)
 await pedir('POST', `/cotizaciones/${sol.id}/decision`, { token: A, cuerpo: { decision: 'aprobada' }, esperado: 422 })
-await pedir('POST', `/cotizaciones/${sol.id}/enviar`, { token: A })
+await pedir('POST', `/cotizaciones/${sol.id}/enviar`, { token: A, cuerpo: { dias: 10, condiciones: 'Condiciones de la prueba.' } })
 const notifs = (await pedir('GET', '/notificaciones', { token: C })).datos
 ok(notifs.noLeidas >= 1, 'CA_81_03 el cliente recibe el aviso')
-await pedir('POST', `/portal/cotizaciones/${sol.id}/decision`, { token: C, cuerpo: { decision: 'aprobada' } })
+const oferta = (await pedir('GET', `/portal/cotizaciones/${sol.id}`, { token: C })).datos.revisiones[0]
+ok(oferta.numero === 1 && oferta.documento.total === valorada.montoTotal && oferta.condiciones === 'Condiciones de la prueba.', 'Oferta enviada con revisión, importe y condiciones')
+await pedir('POST', `/portal/cotizaciones/${sol.id}/decision`, { token: C, cuerpo: { decision: 'aprobada', revision: 1 }, esperado: 422 })
+await pedir('POST', `/portal/cotizaciones/${sol.id}/decision`, { token: C, cuerpo: { decision: 'aprobada', revision: 2, aceptaCondiciones: true }, esperado: 422 })
+await pedir('POST', `/portal/cotizaciones/${sol.id}/decision`, { token: C, cuerpo: { decision: 'aprobada', revision: 1, aceptaCondiciones: true } })
 const otraVez = await pedir('POST', `/portal/cotizaciones/${sol.id}/decision`, { token: C, cuerpo: { decision: 'rechazada' }, esperado: 422 })
 ok(otraVez.datos.codigo === 'ESTADO_INVALIDO', 'CA_80_05 la decisión no se cambia')
 await pedir('PUT', `/cotizaciones/${sol.id}`, { token: A, cuerpo: { items: [{ tipo: 'servicio', servicioId: 1, cantidad: 1 }] }, esperado: 422 })
@@ -148,9 +152,9 @@ ok(sinAnt.datos.codigo === 'SIN_ANTICIPO', 'CA_48_03 sin anticipo no pasa a en p
 const venta = (await pedir('POST', '/ventas', { token: A, cuerpo: { ordenId: orden.id }, esperado: 201 })).datos
 ok(venta.montoAnticipo === Math.round(valorada.montoTotal / 2) && venta.estadoPago === 'pendiente_anticipo', 'HU_55 venta con anticipo del 50 %')
 await pedir('POST', '/ventas', { token: A, cuerpo: { ordenId: orden.id }, esperado: 422 })
-const exceso = await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: venta.id, monto: venta.montoTotal + 1, tipoAbono: 'anticipo', metodoPago: 'Nequi' }, esperado: 422 })
+const exceso = await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: venta.id, monto: venta.montoTotal + 1, tipoAbono: 'anticipo', metodoPago: 'Nequi', detalle: { celular: '3001234567', titular: 'Cliente prueba' }, referencia: 'N-0' }, esperado: 422 })
 ok(exceso.datos.codigo === 'ABONO_SUPERA_SALDO', 'CA_58_02 abono mayor al saldo rechazado')
-const ab1 = (await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: venta.id, monto: venta.montoAnticipo, tipoAbono: 'anticipo', metodoPago: 'Nequi', referencia: 'N-1' }, esperado: 201 })).datos
+const ab1 = (await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: venta.id, monto: venta.montoAnticipo, tipoAbono: 'anticipo', metodoPago: 'Nequi', detalle: { celular: '3001234567', titular: 'Cliente prueba' }, referencia: 'N-1' }, esperado: 201 })).datos
 ok(ab1.venta.estadoPago === 'abonada' && ab1.ordenEnProceso, 'HU_58 anticipo → venta abonada y orden en proceso')
 
 // ---------------------------------------------------------------- agenda
@@ -173,8 +177,8 @@ const recot = (await pedir('POST', `/movil/ordenes/${orden.id}/recotizacion`, { 
 const enEspera = (await pedir('GET', `/ordenes/${orden.id}`, { token: A })).datos
 ok(enEspera.estado === 'en_espera_repuesto', 'Móvil CA_11_03 orden en espera de repuesto')
 await pedir('PUT', `/cotizaciones/${recot.cotizacion.id}`, { token: A, cuerpo: { descripcion: 'Repuesto', items: [{ tipo: 'repuesto', descripcion: 'Ventilador 92 mm', cantidad: 1, precioUnitario: 45000 }] } })
-await pedir('POST', `/cotizaciones/${recot.cotizacion.id}/enviar`, { token: A })
-await pedir('POST', `/portal/cotizaciones/${recot.cotizacion.id}/decision`, { token: C, cuerpo: { decision: 'aprobada' } })
+await pedir('POST', `/cotizaciones/${recot.cotizacion.id}/enviar`, { token: A, cuerpo: { dias: 10, condiciones: 'Condiciones de la prueba.' } })
+await pedir('POST', `/portal/cotizaciones/${recot.cotizacion.id}/decision`, { token: C, cuerpo: { decision: 'aprobada', revision: 1, aceptaCondiciones: true } })
 const conRepuesto = (await pedir('GET', `/ordenes/${orden.id}`, { token: A })).datos
 ok(conRepuesto.estado === 'en_proceso' && conRepuesto.items.length === 4 && conRepuesto.venta.montoTotal === valorada.montoTotal + 45000,
   'Recotización aprobada: ítem agregado, venta actualizada y orden en proceso')
@@ -190,7 +194,7 @@ ok(true, 'Móvil CA_02_02 el token queda invalidado al cerrar sesión')
 
 // ---------------------------------------------------------- saldo y cliente
 const v2 = (await pedir('GET', `/ventas/orden/${orden.id}`, { token: A })).datos
-await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: v2.id, monto: v2.saldo, tipoAbono: 'saldo', metodoPago: 'Transferencia', referencia: 'T-99' }, esperado: 201 })
+await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: v2.id, monto: v2.saldo, tipoAbono: 'saldo', metodoPago: 'Transferencia', detalle: { banco: 'Banco de prueba' }, referencia: 'T-99' }, esperado: 201 })
 const pagada = (await pedir('GET', `/ventas/${v2.id}`, { token: A })).datos
 ok(pagada.estadoPago === 'pagada' && pagada.saldo === 0, 'CA_57_02 saldo cero → pagada')
 const miOrden = (await pedir('GET', `/portal/ordenes/${orden.id}`, { token: C })).datos

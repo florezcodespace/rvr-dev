@@ -31,7 +31,7 @@ BEGIN;
 -- Nombres de este modelo y del anterior (15 tablas), para migrar desde él.
 DROP VIEW  IF EXISTS v_ventas CASCADE;
 DROP TABLE IF EXISTS
-  reclamo_garantia, garantia, comprobante_pago,
+  cotizacion_revision, reclamo_garantia, garantia, comprobante_pago,
   notificacion, historial_orden, material_orden, registro_acceso,
   abonos, ventas, agendamiento, disponibilidad, detalle_orden, diagnostico,
   detalle_cotizacion, cotizacion, orden, servicio, tecnico, terceros, cliente,
@@ -288,6 +288,20 @@ CREATE TABLE detalle_cotizacion (
     (tipo_item = 'repuesto' AND descripcion IS NOT NULL))
 );
 CREATE INDEX ix_detalle_cot_cotizacion ON detalle_cotizacion (cotizacion_id);
+CREATE TABLE IF NOT EXISTS cotizacion_revision (
+  cotizacion_id int NOT NULL REFERENCES cotizacion(id),
+  numero int NOT NULL,
+  emitida timestamptz NOT NULL DEFAULT now(),
+  vence date NOT NULL,
+  condiciones text NOT NULL,
+  documento jsonb NOT NULL,
+  decision varchar(12),
+  actor varchar(20),
+  usuario_id int REFERENCES usuario(id),
+  decidida timestamptz,
+  PRIMARY KEY (cotizacion_id, numero)
+);
+
 CREATE INDEX ix_detalle_cot_servicio   ON detalle_cotizacion (servicio_id);
 
 -- [AJUSTE v6-6] Cada ítem de la orden viene de un ítem de cotización aprobada
@@ -347,6 +361,7 @@ CREATE TABLE agendamiento (
   orden_id          int         NOT NULL REFERENCES orden (id),
   tecnico_id        int         NOT NULL REFERENCES tecnico (id),
   fecha_programada  timestamp   NOT NULL,
+  fin_programado    timestamp CHECK (fin_programado > fecha_programada),
   estado            varchar(20) NOT NULL DEFAULT 'pendiente',
   notas             text,                                           -- CA_54_03
   -- Franja que ocupa: se libera al cancelar o reprogramar (CA_53_03, CA_54_02)
@@ -358,6 +373,20 @@ CREATE TABLE agendamiento (
     ('pendiente', 'cumplida', 'reprogramada', 'cancelada')),
   CONSTRAINT ck_agenda_fin CHECK (fecha_fin IS NULL OR fecha_inicio IS NULL OR fecha_fin >= fecha_inicio)
 );
+CREATE OR REPLACE VIEW v_intervalos_libres AS
+SELECT d.id, d.tecnico_id, lower(hueco) AS inicio, upper(hueco) AS fin
+FROM disponibilidad d
+CROSS JOIN LATERAL unnest(
+  tsmultirange(tsrange(d.fecha + d.hora_inicio, d.fecha + d.hora_fin, '[)'))
+  - coalesce((SELECT range_agg(tsrange(a.fecha_programada, coalesce(a.fin_programado, origen.fecha + origen.hora_fin, a.fecha_programada + interval '1 minute'), '[)'))
+              FROM agendamiento a LEFT JOIN disponibilidad origen ON origen.id = a.disponibilidad_id
+              WHERE a.tecnico_id = d.tecnico_id AND a.fecha_programada::date = d.fecha
+                AND a.estado IN ('pendiente','cumplida')), '{}'::tsmultirange)
+) AS hueco
+WHERE d.estado = 'disponible' OR (d.estado = 'ocupada' AND EXISTS (
+  SELECT 1 FROM agendamiento a WHERE a.disponibilidad_id=d.id AND a.estado IN ('pendiente','cumplida')
+));
+
 CREATE INDEX ix_agenda_tecnico_fecha ON agendamiento (tecnico_id, fecha_programada);
 CREATE INDEX ix_agenda_orden ON agendamiento (orden_id);
 -- CA_51_03: un técnico no puede tener dos visitas activas a la misma hora

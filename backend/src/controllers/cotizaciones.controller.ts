@@ -20,12 +20,12 @@ export async function editar(req: Request, res: Response) {
 }
 
 export async function enviar(req: Request, res: Response) {
-  res.json(await cotizaciones.enviar(idRuta.parse(req.params.id)))
+  res.json(await cotizaciones.enviar(idRuta.parse(req.params.id), req.body))
 }
 
 /** HU_40 · El cliente respondió por teléfono, WhatsApp o en persona. */
 export async function decision(req: Request, res: Response) {
   const id = idRuta.parse(req.params.id)
   const d = cotizaciones.datosDecision.parse(req.body)
-  res.json(await cotizaciones.registrarDecision(id, d.decision, d.motivo, req.sesion!.usuarioId, 'administrador'))
+  res.json(await cotizaciones.registrarDecision(id, d.decision, d.motivo, req.sesion!.usuarioId, 'administrador', d.revision, d.aceptaCondiciones))
 }

@@ -44,7 +44,7 @@ export const agendaService = {
   tecnicos: () => api.get<{ id: number; nombre: string; especialidad: string | null; estado: string }[]>('/tecnicos/opciones'),
   especialidades: () => api.get<string[]>('/tecnicos/especialidades'),
   libres: (p: { fecha: string; especialidad?: string }) => api.get<FranjaLibre[]>('/disponibilidad/libres', p),
-  agendar: (d: { ordenId: number; disponibilidadId: number; notas: string | null }) => api.post<Visita>('/agenda', d),
-  reprogramar: (id: number, d: { disponibilidadId: number; notas: string | null }) => api.post<Visita>(`/agenda/${id}/reprogramar`, d),
+  agendar: (d: { ordenId: number; disponibilidadId: number; horaInicio: string; minutos: number; notas: string | null }) => api.post<Visita>('/agenda', d),
+  reprogramar: (id: number, d: { disponibilidadId: number; horaInicio: string; minutos: number; notas: string | null }) => api.post<Visita>(`/agenda/${id}/reprogramar`, d),
   cambiarEstado: (id: number, estado: 'cumplida' | 'cancelada' | 'pendiente', notas: string | null) => api.patch<Visita>(`/agenda/${id}/estado`, { estado, notas }),
 }

@@ -204,7 +204,7 @@ export default function PortalInicioPage() {
               ))}
               <Link to={ROUTES.portalSolicitar} className="flex flex-col justify-between gap-3 rounded-[20px] border border-dashed border-border-strong p-4 text-fg-muted transition-colors hover:border-[var(--rvr-ring-border)] hover:text-fg">
                 <span className="text-[22px] leading-none">→</span>
-                <span className="text-[13.5px] font-semibold">Mi solicitud</span>
+                <span className="text-[13.5px] font-semibold">Mi cotización</span>
               </Link>
             </div>
           </section>

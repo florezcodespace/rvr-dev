@@ -121,6 +121,7 @@ export default function OrdenDetallePage() {
                           <span className={cn('mr-2 rounded-[10px] px-1.5 py-px text-[12px] font-semibold uppercase', i.tipo === 'servicio' ? 'bg-primary-soft text-primary-on-soft' : 'bg-warning-soft text-warning-fg')}>{i.tipo}</span>
                           {i.nombre}
                         </div>
+                        {i.tipo === 'servicio' && i.comentario && <span className="mt-1 block whitespace-pre-wrap break-words text-xs text-fg-muted">Detalles del servicio: {i.comentario}</span>}
                         {i.notas && <div className="mt-1 text-[12px] text-fg-muted">Notas del técnico: {i.notas}</div>}
                       </td>
                       <td className="px-2 py-3 text-right font-mono text-[13px]">{i.cantidad}</td>

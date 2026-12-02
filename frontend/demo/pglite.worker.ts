@@ -8,6 +8,8 @@ import { worker } from '@electric-sql/pglite/worker'
 import esquema from '../../backend/db/01-esquema.sql?raw'
 import catalogos from '../../backend/db/02-catalogos.sql?raw'
 import migrarEmpresa from '../../backend/db/migraciones/2026-11-23-cuenta-empresarial.sql?raw'
+import intervalos from '../../backend/db/migraciones/2026-11-30-intervalos-agenda.sql?raw'
+import revisiones from '../../backend/db/migraciones/2026-11-30-revision-cotizacion.sql?raw'
 import demo from '../../backend/db/99-datos-demo.sql?raw'
 
 interface Meta {
@@ -40,6 +42,8 @@ async function abrir(dataDir: string | undefined, zona: string) {
     )
     if (!columnas.length) await db.exec(migrarEmpresa)
   }
+  await db.exec(revisiones)
+  await db.exec(intervalos)
   return db
 }
 

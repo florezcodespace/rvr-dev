@@ -29,7 +29,7 @@ const SELECT = `
          d.estado, d.motivo, a.id AS visita_id, a.orden_id, o.codigo_orden
     FROM disponibilidad d
     JOIN tecnico t ON t.id = d.tecnico_id
-    LEFT JOIN agendamiento a ON a.disponibilidad_id = d.id AND a.estado = 'pendiente'
+    LEFT JOIN LATERAL (SELECT id, orden_id FROM agendamiento WHERE disponibilidad_id=d.id AND estado='pendiente' ORDER BY fecha_programada LIMIT 1) a ON true
     LEFT JOIN orden o ON o.id = a.orden_id
 `
 
@@ -79,16 +79,14 @@ export const filtroLibres = z.object({
 /** CA_51_02 · franjas libres para agendar (CA_30_02: ocupadas o bloqueadas no se ofrecen). */
 export async function libres(p: z.infer<typeof filtroLibres>) {
   const filas = await consultar<FilaFranja>(
-    `${SELECT}
-      WHERE d.estado = 'disponible' AND t.estado = 'activo'
-        AND d.fecha = coalesce($1::date, current_date)
-        AND (d.fecha + d.hora_inicio) > now()
-        AND ($2::int IS NULL OR d.tecnico_id = $2)
-        AND ($3::text IS NULL OR t.especialidad = $3)
-        AND NOT EXISTS (SELECT 1 FROM agendamiento x
-                         WHERE x.tecnico_id = d.tecnico_id AND x.estado = 'pendiente'
-                           AND x.fecha_programada = d.fecha + d.hora_inicio)
-      ORDER BY d.hora_inicio, tecnico`,
+    `SELECT d.id, d.tecnico_id, trim(t.nombres || ' ' || t.apellidos) AS tecnico, t.especialidad,
+              d.fecha::text AS fecha, to_char(greatest(h.inicio,date_trunc('minute',localtimestamp)+interval '1 minute'),'HH24:MI') AS hora_inicio,
+              to_char(h.fin,'HH24:MI') AS hora_fin, 'disponible' AS estado
+         FROM v_intervalos_libres h JOIN disponibilidad d ON d.id=h.id JOIN tecnico t ON t.id=d.tecnico_id
+        WHERE d.fecha=coalesce($1::date,current_date) AND t.estado='activo'
+          AND h.fin > date_trunc('minute',localtimestamp)+interval '1 minute'
+          AND ($2::int IS NULL OR t.id=$2) AND ($3::text IS NULL OR t.especialidad=$3)
+        ORDER BY hora_inicio, tecnico`,
     [p.fecha ?? null, p.tecnico ?? null, p.especialidad || null],
   )
   return filas.map(aFranja)

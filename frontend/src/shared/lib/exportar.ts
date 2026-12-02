@@ -325,6 +325,7 @@ export function descargarPdf<T>(
   filas: T[],
   totales?: (string | number | null)[],
   resumen?: { etiqueta: string; valor: string }[],
+  observaciones?: string[],
 ) {
   const W = 842
   const H = 595
@@ -356,7 +357,7 @@ export function descargarPdf<T>(
     y -= altoFila
   }
 
-  const nuevaPagina = (primera: boolean) => {
+  const nuevaPagina = (primera: boolean, tabla = true) => {
     if (ops.length) paginas.push(ops)
     ops = []
     y = H - M
@@ -385,7 +386,7 @@ export function descargarPdf<T>(
       txt(M, y - 10, encabezado.titulo, 10, true, '0.35 0.37 0.42')
       y -= 24
     }
-    cabeceraTabla()
+    if (tabla) cabeceraTabla()
   }
 
   nuevaPagina(true)
@@ -422,6 +423,28 @@ export function descargarPdf<T>(
       x += w
     })
     y -= altoFila
+  }
+  if (observaciones?.length) {
+    y -= 15
+    const escribirLinea = (linea: string) => {
+      if (y < M + 24) nuevaPagina(false, false)
+      txt(M, y, linea)
+      y -= 13
+    }
+    for (const parrafo of observaciones) {
+      for (const linea of parrafo.split(/\r?\n/)) {
+        let buffer = ''
+        for (const caracter of linea) {
+          if (anchoTexto(buffer + caracter, tam) > anchoUtil - 8) {
+            const espacio = buffer.lastIndexOf(' ')
+            escribirLinea(espacio > 0 ? buffer.slice(0, espacio) : buffer)
+            buffer = espacio > 0 ? buffer.slice(espacio + 1) : ''
+          }
+          buffer += caracter
+        }
+        escribirLinea(buffer)
+      }
+    }
   }
   paginas.push(ops)
 

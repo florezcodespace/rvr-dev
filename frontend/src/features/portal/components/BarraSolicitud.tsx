@@ -19,7 +19,7 @@ export function BarraSolicitud({ destino, texto }: { destino: string; texto: str
           {items.slice(0, 4).map((i) => <IconoCategoria key={i.servicioId} categoria={i.categoria} tamano={30} className="ring-2 ring-[#0f1a2e]" />)}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-[14px] font-bold">{unidades} servicio{unidades === 1 ? '' : 's'} en tu solicitud</div>
+          <div className="text-[14px] font-bold">{unidades} servicio{unidades === 1 ? '' : 's'} en tu cotización</div>
           <div className="truncate text-[12.5px] text-[#9fb6d6]">Referencia <b className="font-semibold text-white"><CifraViva valor={estimado} formato={formatearMoneda} duracion={400} /></b> · {items.map((i) => i.nombre).join(', ')}</div>
         </div>
         <Link to={destino} className="pintura-boton boton-liquido inline-flex h-11 w-full items-center justify-center rounded-[16px] px-5 text-[14px] font-semibold sm:w-auto">

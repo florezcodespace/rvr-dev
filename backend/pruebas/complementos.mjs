@@ -135,6 +135,20 @@ ok(libresTras2.some((x) => x.id === otra.id), 'CA_54_02 al cancelar se libera la
 await pedir('PATCH', `/agenda/${rep.datos.id}/estado`, { token: A, cuerpo: { estado: 'pendiente' }, esperado: 422 })
 ok(true, 'Una visita cerrada no vuelve a pendiente')
 
+// Dos peticiones concurrentes compiten por los mismos quince minutos.
+const reserva = { ordenId: ord.id, disponibilidadId: disp[0].id, horaInicio: disp[0].horaInicio, minutos: 15 }
+const crear = (cuerpo) => fetch(API + '/agenda', {
+  method: 'POST', headers: { Authorization: 'Bearer ' + A, 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+})
+const intentos = await Promise.all([crear(reserva), crear(reserva)])
+ok(intentos.map(r => r.status).sort().join(',') === '201,422', 'Solo una reserva simultánea ocupa el intervalo')
+const primera = await intentos.find(r => r.status === 201).json()
+const segunda = (await pedir('POST', '/agenda', { token: A, cuerpo: { ...reserva, horaInicio: primera.horaFin }, esperado: 201 })).datos
+await pedir('PATCH', '/agenda/' + primera.id + '/estado', { token: A, cuerpo: { estado: 'cancelada' } })
+const huecos = (await pedir('GET', '/disponibilidad/libres?fecha=' + man, { token: A })).datos
+ok(huecos.some(h => h.id === reserva.disponibilidadId && h.horaInicio === reserva.horaInicio && h.horaFin === primera.horaFin), 'Cancelar libera solo los minutos de esa visita')
+await pedir('PATCH', '/agenda/' + segunda.id + '/estado', { token: A, cuerpo: { estado: 'cancelada' } })
+
 // ---------------------------------------------------------------- órdenes: observaciones, ítems, estado
 const obs = await pedir('PATCH', `/ordenes/${ord.id}/observaciones`, { token: A, cuerpo: { observaciones: 'Portería exige cédula.' } })
 ok(obs.estado === 200, 'HU_47 observaciones registradas')
@@ -161,8 +175,8 @@ const cot = (await pedir('POST', '/cotizaciones', { token: A, cuerpo: {
   clienteId: cliId, descripcion: 'Red lenta', items: [{ tipo: 'servicio', servicioId: 1, cantidad: 2 }, { tipo: 'repuesto', descripcion: 'Switch 8 puertos', cantidad: 1, precioUnitario: 120000 }],
 }, esperado: 201 })).datos
 ok(cot.montoTotal > 120000, 'HU_36 cotización maestro-detalle con subtotal y total')
-await pedir('POST', `/cotizaciones/${cot.id}/enviar`, { token: A })
-const rech = await pedir('POST', `/cotizaciones/${cot.id}/decision`, { token: A, cuerpo: { decision: 'rechazada', motivo: 'Presupuesto' } })
+await pedir('POST', `/cotizaciones/${cot.id}/enviar`, { token: A, cuerpo: { dias: 10, condiciones: 'Condiciones de la prueba.' } })
+const rech = await pedir('POST', `/cotizaciones/${cot.id}/decision`, { token: A, cuerpo: { decision: 'rechazada', motivo: 'Presupuesto', revision: 1 } })
 ok(rech.datos.estado === 'rechazada', 'HU_40 rechazo registrado por el administrador')
 
 // ---------------------------------------------------------------- perfil propio y cierre de sesiones

@@ -1,3 +1,4 @@
+import { OfertaEmitida, PdfHistorico } from '@shared/components/pago/OfertaEmitida'
 import { useCallback, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '@features/auth'
@@ -29,9 +30,13 @@ export default function CotizacionDetallePage() {
   const { datos: c, error, recargar } = useRecurso(cargar, id)
   const [dialogo, setDialogo] = useState<'enviar' | 'aprobar' | 'rechazar' | 'orden' | null>(null)
 
+  const [dias, setDias] = useState('')
+  const [condiciones, setCondiciones] = useState('')
   if (error) return <div className="p-7"><Alert tone="danger" title="No pudimos cargar la cotización" description={error} /></div>
   if (!c) return <div className="p-7"><SkeletonKpis /></div>
 
+  const revision = c.revisiones[0]
+  const vencida = c.estado === 'pendiente' && revision?.vencida
   const puedeOrden = c.estado === 'aprobada' && !c.orden && !c.ordenOrigen && tiene('ordenes.registrar')
   const servicios = c.detalle.filter((i) => i.tipo === 'servicio')
   const repuestos = c.detalle.filter((i) => i.tipo === 'repuesto')
@@ -49,14 +54,14 @@ export default function CotizacionDetallePage() {
               <Link to={DETALLE.cotizacionEditar(c.id)}><Button variant="secondary">{c.estado === 'solicitada' && !c.valorada ? 'Valorar cotización' : 'Editar'}</Button></Link>
             )}
             {c.editable && tiene('cotizaciones.enviar') && (
-              <Button leadingIcon={<IconEnviar />} disabled={!c.valorada || c.montoTotal <= 0} title={!c.valorada ? 'Valora todos los ítems antes de enviarla' : undefined} onClick={() => setDialogo('enviar')}>
+              <Button leadingIcon={<IconEnviar />} disabled={!c.valorada || c.montoTotal <= 0} title={!c.valorada ? 'Valora todos los ítems antes de enviarla' : undefined} onClick={() => { setCondiciones(revision?.condiciones ?? ''); setDias(''); setDialogo('enviar') }}>
                 {c.estado === 'pendiente' ? 'Reenviar al cliente' : 'Enviar al cliente'}
               </Button>
             )}
             {c.estado === 'pendiente' && tiene('cotizaciones.registrar_decision') && (
               <>
                 <Button variant="secondary" leadingIcon={<IconX />} onClick={() => setDialogo('rechazar')}>Registrar rechazo</Button>
-                <Button leadingIcon={<IconCheck />} onClick={() => setDialogo('aprobar')}>Registrar aprobación</Button>
+                <Button leadingIcon={<IconCheck />} disabled={vencida} onClick={() => setDialogo('aprobar')}>Registrar aprobación</Button>
               </>
             )}
             {puedeOrden && <Button onClick={() => setDialogo('orden')}>Generar orden de servicio</Button>}
@@ -64,6 +69,8 @@ export default function CotizacionDetallePage() {
         }
       />
 
+      {revision ? <OfertaEmitida key={c.id} numero={c.numero} revisiones={c.revisiones} /> : <PdfHistorico oferta={c} />}
+      {vencida && <Alert tone="warning" title="La oferta está vencida" description="RvR debe emitir una revisión actualizada antes de aprobarla." />}
       {c.estado === 'solicitada' && !c.valorada && (
         <Alert tone="warning" title="Solicitud sin valorar" description="Revisa los servicios, agrega los repuestos que hagan falta y guarda. Luego envíala al cliente." />
       )}
@@ -100,6 +107,7 @@ export default function CotizacionDetallePage() {
                         {i.tipo === 'servicio' ? 'Servicio' : 'Repuesto'}
                       </span>
                       <span className="text-[13px] font-semibold text-fg">{i.nombre}</span>
+                        {i.tipo === 'servicio' && i.descripcion && <span className="mt-1 block whitespace-pre-wrap break-words text-xs text-fg-muted">Detalles del servicio: {i.descripcion}</span>}
                       {i.categoria && <span className="ml-2 text-[12px] text-fg-subtle">{i.categoria}</span>}
                     </td>
                     <td className="px-2 py-3 text-right font-mono text-[13px]">{i.cantidad}</td>
@@ -151,10 +159,15 @@ export default function CotizacionDetallePage() {
         abierto={dialogo === 'enviar'}
         titulo={`Enviar ${c.numero} al cliente`}
         descripcion={`Pasa a «pendiente» por ${formatearMoneda(c.montoTotal)}${c.cliente.tieneCuenta ? ' y el cliente recibe el aviso en su portal' : ''}.`}
+        detalle={<div className="grid gap-3 text-sm">
+          <label>Vigencia en días calendario<input type="number" min={1} max={365} value={dias} onChange={e => setDias(e.target.value)} className="mt-1 w-full rounded-xl border border-border-base bg-surface-raised p-3" /></label>
+          <label>Términos y condiciones de esta oferta<textarea rows={5} maxLength={4000} value={condiciones} onChange={e => setCondiciones(e.target.value)} className="mt-1 w-full rounded-xl border border-border-base bg-surface-raised p-3" /></label>
+        </div>}
         textoConfirmar="Enviar cotización"
         onCerrar={() => setDialogo(null)}
         onConfirmar={async () => {
-          await cotizacionesService.enviar(c.id)
+          if (!Number.isInteger(Number(dias)) || Number(dias) < 1 || Number(dias) > 365 || !condiciones.trim()) throw new Error('Indica una vigencia de 1 a 365 días y las condiciones de la oferta.')
+          await cotizacionesService.enviar(c.id, Number(dias), condiciones.trim())
           mostrar({ tono: 'exito', mensaje: `${c.numero} enviada al cliente` })
           recargar()
         }}
@@ -163,10 +176,11 @@ export default function CotizacionDetallePage() {
         abierto={dialogo === 'aprobar'}
         titulo="Registrar aprobación"
         descripcion="El cliente aprobó la cotización (por teléfono, WhatsApp o en persona). Queda registrado quién lo anotó."
-        textoConfirmar="Registrar aprobación"
+        detalle={revision && <div className="text-sm"><strong>Condiciones de la revisión {revision.numero}</strong><p className="my-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{revision.condiciones}</p></div>}
+        textoConfirmar={revision ? "Registrar aceptación de estas condiciones" : "Registrar aprobación"}
         onCerrar={() => setDialogo(null)}
         onConfirmar={async () => {
-          await cotizacionesService.decidir(c.id, 'aprobada', null)
+          await cotizacionesService.decidir(c.id, 'aprobada', null, revision?.numero, Boolean(revision))
           mostrar({ tono: 'exito', mensaje: `${c.numero} aprobada` })
           recargar()
         }}
@@ -180,7 +194,7 @@ export default function CotizacionDetallePage() {
         pedirMotivo="Motivo que dio el cliente"
         onCerrar={() => setDialogo(null)}
         onConfirmar={async (motivo) => {
-          await cotizacionesService.decidir(c.id, 'rechazada', motivo || null)
+          await cotizacionesService.decidir(c.id, 'rechazada', motivo || null, revision?.numero)
           mostrar({ tono: 'exito', mensaje: `${c.numero} rechazada` })
           recargar()
         }}
