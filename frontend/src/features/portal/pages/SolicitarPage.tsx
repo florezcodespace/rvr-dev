@@ -1,3 +1,4 @@
+import { CantidadServicio } from '../components/CantidadServicio'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { DETALLE, ROUTES } from '@app/routes/paths'
@@ -39,7 +40,6 @@ export default function SolicitarPage() {
 
   const enviar = async () => {
     const e: typeof errores = {}
-    if (descripcion.trim().length < 10) e.descripcion = 'Cuéntanos el problema (al menos 10 caracteres)'
     if (direccion.trim().length < 5) e.direccion = 'Escribe la dirección donde se presta el servicio'
     setErrores(e)
     if (Object.keys(e).length) return
@@ -61,7 +61,7 @@ export default function SolicitarPage() {
   }
 
   const unidades = items.reduce((s, i) => s + i.cantidad, 0)
-  const paso = descripcion.trim().length >= 10 && direccion.trim().length >= 5 ? 3 : items.length ? 2 : 1
+  const paso = direccion.trim().length >= 5 ? 3 : items.length ? 2 : 1
 
   if (items.length === 0) {
     return (
@@ -87,7 +87,7 @@ export default function SolicitarPage() {
 
       {/* Pasos */}
       <ol className="vidrio m-0 grid list-none grid-cols-3 gap-2 rounded-[20px] border border-[var(--rvr-glass-borde)] p-2">
-        {['Elige los servicios', 'Cuéntanos el problema', 'Envía'].map((t, i) => {
+        {['Elige los servicios', 'Confirma la dirección', 'Envía'].map((t, i) => {
           const hecho = paso > i + 1, actual = paso === i + 1
           return (
             <li key={t} className={cn('flex items-center gap-2.5 rounded-[14px] px-3 py-2.5 transition-colors', actual && 'bg-primary-soft')}>
@@ -118,7 +118,7 @@ export default function SolicitarPage() {
                 <div className="ml-[60px] flex items-center rounded-[14px] border border-border-base bg-[var(--rvr-surface-raised)] p-1 sm:ml-0" aria-label={`Cantidad de ${i.nombre}`}>
                   <button type="button" aria-label="Uno menos" disabled={i.cantidad <= 1} onClick={() => cambiarCantidad(i.servicioId, i.cantidad - 1)}
                     className="flex size-8 cursor-pointer items-center justify-center rounded-[10px] text-[18px] text-fg-muted hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40">−</button>
-                  <span className="w-8 text-center text-[15px] font-bold text-fg tabular-nums">{i.cantidad}</span>
+                  <CantidadServicio nombre={i.nombre} valor={i.cantidad} cambiar={n => cambiarCantidad(i.servicioId, n)} />
                   <button type="button" aria-label="Uno más" disabled={i.cantidad >= 50} onClick={() => cambiarCantidad(i.servicioId, i.cantidad + 1)}
                     className="flex size-8 cursor-pointer items-center justify-center rounded-[10px] text-[18px] text-fg-muted hover:bg-surface-muted disabled:opacity-40">+</button>
                 </div>
@@ -134,8 +134,8 @@ export default function SolicitarPage() {
           </section>
 
           <section className="vidrio flex flex-col gap-4 rounded-[24px] border border-[var(--rvr-glass-borde)] p-5">
-            <h2 className="m-0 text-[16px] font-bold text-fg">2 · Cuéntanos qué pasa</h2>
-            <AreaTexto label="Describe el problema" value={descripcion} rows={4} maxLength={2000} error={errores.descripcion}
+            <h2 className="m-0 text-[16px] font-bold text-fg">2 · Detalles de la visita</h2>
+            <AreaTexto label="Cuéntanos qué pasa (opcional)" value={descripcion} rows={4} maxLength={2000} error={errores.descripcion}
               onChange={(e) => setDescripcion(e.target.value)} placeholder="Ej. el computador se apaga solo y hace ruido; necesitamos cámaras en la entrada…" />
             <div className="flex flex-wrap gap-2">
               {['Se apaga solo', 'Está muy lento', 'No hay internet', 'Quiero instalar cámaras', 'Mantenimiento preventivo'].map((s) => (

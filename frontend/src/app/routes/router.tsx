@@ -231,6 +231,7 @@ export const router = createBrowserRouter([
         element: <PortalLayout />,
         children: [
           { path: ROUTES.portal, element: s(<PortalInicioPage />) },
+          { path: ROUTES.portalPresentacion, element: s(<LandingPage enPortal />) },
           { path: ROUTES.portalCatalogo, element: s(<PortalCatalogoPage />) },
           {
             path: ROUTES.portalSolicitar,

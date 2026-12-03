@@ -19,6 +19,7 @@ export interface CotizacionResumen {
 export interface ItemDetalle {
   id: number
   tipo: 'servicio' | 'repuesto'
+  servicioPadreId: number | null
   servicioId: number | null
   nombre: string
   categoria: string
@@ -44,7 +45,7 @@ export interface CotizacionDetalle extends Omit<CotizacionResumen, 'cliente'> {
 
 export type ItemEntrada =
   | { tipo: 'servicio'; servicioId: number; cantidad: number }
-  | { tipo: 'repuesto'; descripcion: string; cantidad: number; precioUnitario: number }
+  | { tipo: 'repuesto'; servicioPadreId?: number; descripcion: string; cantidad: number; precioUnitario: number }
 
 export interface OpcionCliente {
   id: number

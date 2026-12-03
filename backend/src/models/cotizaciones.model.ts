@@ -86,15 +86,16 @@ export async function detalleCotizacion(id: number, conexion: Conexion = pool) {
   const f = await unaFila<FilaCot>(`${SELECT_COT} WHERE q.id = $1`, [id], conexion)
   if (!f) throw noEncontrado('esa cotización')
   const items = await consultar<{
-    id: number; tipo_item: string; servicio_id: number | null; servicio: string | null; categoria: string | null
+    id: number; servicio_padre_id: number | null; tipo_item: string; servicio_id: number | null; servicio: string | null; categoria: string | null
     descripcion: string | null; cantidad: number; precio_unitario: number; subtotal: number; precio_actual: number | null; minutos: number
   }>(
-    `SELECT dc.id, dc.tipo_item, dc.servicio_id, s.nombre AS servicio, s.categoria, dc.descripcion,
+    `SELECT dc.id, dc.servicio_padre_id, dc.tipo_item, dc.servicio_id, s.nombre AS servicio, s.categoria, dc.descripcion,
             dc.cantidad, dc.precio_unitario, dc.subtotal, s.precio_base AS precio_actual, coalesce(s.duracion_estimada_min, 0) AS minutos
        FROM detalle_cotizacion dc
        LEFT JOIN servicio s ON s.id = dc.servicio_id
       WHERE dc.cotizacion_id = $1
-      ORDER BY dc.tipo_item DESC, dc.id`,
+      ORDER BY coalesce((SELECT min(p.id) FROM detalle_cotizacion p WHERE p.cotizacion_id=dc.cotizacion_id
+        AND p.servicio_id=dc.servicio_padre_id), dc.id), dc.id`,
     [id],
     conexion,
   )
@@ -116,6 +117,7 @@ export async function detalleCotizacion(id: number, conexion: Conexion = pool) {
       id: i.id,
       tipo: i.tipo_item as 'servicio' | 'repuesto',
       servicioId: i.servicio_id,
+      servicioPadreId: i.servicio_padre_id,
       nombre: i.tipo_item === 'servicio' ? (i.servicio ?? 'Servicio') : (i.descripcion ?? 'Repuesto'),
       categoria: i.categoria ?? '',
       descripcion: i.descripcion ?? '',
@@ -141,6 +143,7 @@ export const itemCotizacion = z.discriminatedUnion('tipo', [
   }),
   z.object({
     tipo: z.literal('repuesto'),
+    servicioPadreId: z.number().int().positive().nullable().optional(),
     descripcion: z.string().trim().min(2, 'Describe el repuesto o insumo').max(255),
     cantidad: z.coerce.number().int().min(1, 'La cantidad debe ser al menos 1').max(999),
     precioUnitario: z.coerce.number().min(0, 'El precio no puede ser negativo').max(99_999_999),
@@ -196,10 +199,11 @@ export async function guardarDetalle(
         tx,
       )
     } else {
+      if (item.servicioPadreId && !ids.includes(item.servicioPadreId)) throw regla('SERVICIO_PADRE_INVALIDO', 'El servicio del insumo debe estar en la cotización.')
       await consultar(
-        `INSERT INTO detalle_cotizacion (cotizacion_id, servicio_id, cantidad, precio_unitario, tipo_item, descripcion)
-         VALUES ($1, NULL, $2, $3, 'repuesto', $4)`,
-        [cotizacionId, item.cantidad, valorar ? item.precioUnitario : 0, item.descripcion],
+        `INSERT INTO detalle_cotizacion (cotizacion_id, servicio_id, cantidad, precio_unitario, tipo_item, descripcion, servicio_padre_id)
+         VALUES ($1, NULL, $2, $3, 'repuesto', $4, $5)`,
+        [cotizacionId, item.cantidad, valorar ? item.precioUnitario : 0, item.descripcion, item.servicioPadreId ?? null],
         tx,
       )
     }

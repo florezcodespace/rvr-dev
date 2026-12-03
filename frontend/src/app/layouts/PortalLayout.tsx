@@ -11,6 +11,7 @@ import { cn } from '@shared/lib/cn'
 
 const ENLACES = [
   { to: ROUTES.portal, label: 'Inicio', fin: true },
+  { to: ROUTES.portalPresentacion, label: 'Conoce RvR' },
   { to: ROUTES.portalCatalogo, label: 'Catálogo' },
   { to: ROUTES.portalCotizaciones, label: 'Cotizaciones' },
   { to: ROUTES.portalOrdenes, label: 'Órdenes' },

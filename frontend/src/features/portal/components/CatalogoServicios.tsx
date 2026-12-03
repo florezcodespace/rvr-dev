@@ -1,3 +1,4 @@
+import { CantidadServicio } from './CantidadServicio'
 import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { IconBuscar, IconCheck, IconEscudo, IconMas, IconReloj } from '@shared/components/icons'
@@ -22,9 +23,10 @@ const normalizar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-
 export function CatalogoServicios() {
   const cargar = useCallback(() => portalService.catalogo({}), [])
   const { datos, error } = useRecurso(cargar, 0)
-  const { agregar, items, comentar } = useCarrito()
+  const { agregar, items, comentar, cambiarCantidad } = useCarrito()
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
+  const [cantidades, setCantidades] = useState<Record<number, number>>({})
   const [recien, setRecien] = useState<number | null>(null)
   const categoria = params.get('categoria') ?? 'todas'
   const elegirCategoria = (c: string) => {
@@ -112,16 +114,20 @@ export function CatalogoServicios() {
                   <div className="text-[12px] font-semibold text-fg-subtle">Desde</div>
                   <div className="font-display text-[22px] leading-tight font-extrabold whitespace-nowrap text-fg">{formatearMoneda(s.precioBase)}</div>
                 </div>
-                <button type="button"
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <CantidadServicio nombre={s.nombre} valor={enCarrito?.cantidad ?? cantidades[s.id] ?? 1}
+                    cambiar={n => enCarrito ? cambiarCantidad(s.id, n) : setCantidades(v => ({ ...v, [s.id]: n }))} />
+                {!enCarrito && <button type="button"
                   onClick={() => {
-                    agregar({ servicioId: s.id, nombre: s.nombre, categoria: s.categoria, precioBase: s.precioBase })
+                    agregar({ servicioId: s.id, nombre: s.nombre, categoria: s.categoria, precioBase: s.precioBase }, cantidades[s.id] ?? 1)
                     setRecien(s.id)
                     window.setTimeout(() => setRecien((r) => (r === s.id ? null : r)), 400)
                   }}
                   className={cn('pintura-boton inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-[14px] px-4 text-[14px] font-semibold',
-                    enCarrito ? 'pintura-secundaria border border-border-base text-fg' : 'boton-liquido')}>
-                  <IconMas width="16" height="16" /> {enCarrito ? 'Otro más' : 'Agregar'}
-                </button>
+                    'boton-liquido')}>
+                  <IconMas width="16" height="16" /> Agregar
+                </button>}
+                </div>
               </div>
             </article>
           )

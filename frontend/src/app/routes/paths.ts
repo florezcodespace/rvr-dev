@@ -32,6 +32,7 @@ export const ROUTES = {
   perfil: '/perfil',
   // Portal del cliente
   portal: '/portal',
+  portalPresentacion: '/portal/presentacion',
   portalCatalogo: '/portal/catalogo',
   portalSolicitar: '/portal/solicitar',
   portalCotizaciones: '/portal/cotizaciones',

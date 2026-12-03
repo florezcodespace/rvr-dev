@@ -260,7 +260,7 @@ export function Cotizador({ catalogo }: { catalogo: ServicioCatalogo[] }) {
                   className="mt-3 w-full text-sm font-semibold text-link disabled:opacity-60">Ya tengo cuenta · Iniciar sesión</button>}
                 <p className="m-0 mt-3 text-[12.5px] leading-[1.5] text-fg-subtle">
                   Precios base de referencia. El valor final lo confirma la cotización que RvR le
-                  envía a su portal. <Link to={ROUTES.catalogo} className="font-semibold text-link hover:underline">Ver catálogo completo</Link>
+                  envía a su portal. <Link to={usuario?.tipo === 'cliente' ? ROUTES.portalCatalogo : ROUTES.catalogo} className="font-semibold text-link hover:underline">Ver catálogo completo</Link>
                 </p>
               </div>
             </div>

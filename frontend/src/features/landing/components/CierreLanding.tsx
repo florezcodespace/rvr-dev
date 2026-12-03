@@ -22,7 +22,7 @@ const ENLACES = [
 ]
 
 /** Llamado final (azul tinta con luces y vidrio) + pie de vidrio. */
-export function CierreLanding() {
+export function CierreLanding({ enPortal = false }: { enPortal?: boolean }) {
   return (
     <>
       <section id="contacto" className="px-4 pb-16 sm:px-8 sm:pb-20">
@@ -117,9 +117,9 @@ export function CierreLanding() {
             <div>
               <h3 className="m-0 text-[14px] font-bold text-fg">Portal</h3>
               <ul className="m-0 mt-3 flex list-none flex-col gap-2 p-0">
-                <li><Link to={ROUTES.login} className="enlace-landing text-[14px] text-fg-muted hover:text-fg">Ingresar al portal</Link></li>
+                <li><Link to={enPortal ? ROUTES.portal : ROUTES.login} className="enlace-landing text-[14px] text-fg-muted hover:text-fg">{enPortal ? 'Mi portal' : 'Ingresar al portal'}</Link></li>
                 <li><Link to={ROUTES.registro} className="enlace-landing text-[14px] text-fg-muted hover:text-fg">Crear mi cuenta</Link></li>
-                <li><Link to={ROUTES.catalogo} className="enlace-landing text-[14px] text-fg-muted hover:text-fg">Catálogo de servicios</Link></li>
+                <li><Link to={enPortal ? ROUTES.portalCatalogo : ROUTES.catalogo} className="enlace-landing text-[14px] text-fg-muted hover:text-fg">Catálogo de servicios</Link></li>
               </ul>
             </div>
           </div>

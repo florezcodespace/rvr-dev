@@ -118,7 +118,7 @@ await pedir('POST', '/auth/contrasena', { token: C, cuerpo: { actual: 'mala', nu
 
 // ------------------------------------------------ solicitud → cotización
 const sol = (await pedir('POST', '/portal/solicitudes', { token: C, cuerpo: {
-  items: [{ servicioId: 1, cantidad: 2 }, { servicioId: srv.id, cantidad: 1 }], descripcion: 'Dos equipos lentos y la UPS pita', direccion: 'Cl. 1 # 2-3',
+  items: [{ servicioId: 1, cantidad: 2 }, { servicioId: srv.id, cantidad: 1 }], direccion: 'Cl. 1 # 2-3',
 }, esperado: 201 })).datos
 const misCots = (await pedir('GET', '/portal/cotizaciones', { token: C })).datos
 ok(misCots[0].estado === 'solicitada' && misCots[0].montoTotal === null, 'HU_78/HU_79 solicitud visible sin valores')
@@ -127,8 +127,11 @@ ok(enviarSinValor.datos.codigo === 'SIN_VALORAR', 'CA_81_01 no se envía sin val
 const valorada = (await pedir('PUT', `/cotizaciones/${sol.id}`, { token: A, cuerpo: {
   descripcion: 'Dos equipos lentos y la UPS pita', direccion: 'Cl. 1 # 2-3',
   items: [{ tipo: 'servicio', servicioId: 1, cantidad: 2 }, { tipo: 'servicio', servicioId: srv.id, cantidad: 1 },
-    { tipo: 'repuesto', descripcion: 'Batería UPS 12V', cantidad: 1, precioUnitario: 95000 }],
+    { tipo: 'repuesto', servicioPadreId: 1, descripcion: 'Batería UPS 12V', cantidad: 1, precioUnitario: 95000 }],
 } })).datos
+const detalleValorado = (await pedir('GET', `/cotizaciones/${sol.id}`, { token: A })).datos.detalle
+ok(detalleValorado[0].servicioId === 1 && detalleValorado[1].servicioPadreId === 1 && detalleValorado[2].servicioId === srv.id,
+  'El insumo queda debajo del servicio elegido después de guardar')
 ok(valorada.montoTotal === 120000 * 2 + 70000 + 95000, `CA_36_04 total calculado (${valorada.montoTotal})`)
 await pedir('POST', `/cotizaciones/${sol.id}/decision`, { token: A, cuerpo: { decision: 'aprobada' }, esperado: 422 })
 await pedir('POST', `/cotizaciones/${sol.id}/enviar`, { token: A, cuerpo: { dias: 10, condiciones: 'Condiciones de la prueba.' } })

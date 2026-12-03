@@ -159,7 +159,7 @@ export const datosSolicitud = z.object({
     }))
     .min(1, 'Selecciona al menos un servicio')
     .max(20),
-  descripcion: textoRequerido(2000, 'La descripción del problema'),
+  descripcion: z.string().trim().max(2000).optional(),
   direccion: textoRequerido(150, 'La dirección'),
 })
 

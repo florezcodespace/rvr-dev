@@ -747,3 +747,5 @@ DO $$ BEGIN
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_anticipo_cotizacion ON comprobante_pago(cotizacion_id)
   WHERE cotizacion_id IS NOT NULL AND estado IN ('pendiente','aprobado');
+
+ALTER TABLE detalle_cotizacion ADD COLUMN IF NOT EXISTS servicio_padre_id int REFERENCES servicio(id);

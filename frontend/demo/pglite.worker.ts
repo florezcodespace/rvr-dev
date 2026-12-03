@@ -8,6 +8,7 @@ import { worker } from '@electric-sql/pglite/worker'
 import esquema from '../../backend/db/01-esquema.sql?raw'
 import catalogos from '../../backend/db/02-catalogos.sql?raw'
 import migrarEmpresa from '../../backend/db/migraciones/2026-11-23-cuenta-empresarial.sql?raw'
+import insumos from '../../backend/db/migraciones/2026-12-02-insumos-por-servicio.sql?raw'
 import anticipos from '../../backend/db/migraciones/2026-12-02-anticipo-cotizacion.sql?raw'
 import intervalos from '../../backend/db/migraciones/2026-11-30-intervalos-agenda.sql?raw'
 import revisiones from '../../backend/db/migraciones/2026-11-30-revision-cotizacion.sql?raw'
@@ -46,6 +47,7 @@ async function abrir(dataDir: string | undefined, zona: string) {
   await db.exec(revisiones)
   await db.exec(intervalos)
   await db.exec(anticipos)
+  await db.exec(insumos)
   return db
 }
 

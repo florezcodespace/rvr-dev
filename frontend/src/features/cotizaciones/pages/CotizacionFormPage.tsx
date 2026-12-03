@@ -14,6 +14,7 @@ import { cotizacionesService, type CotizacionDetalle, type ItemEntrada, type Opc
 interface Fila {
   clave: string
   tipo: 'servicio' | 'repuesto'
+  servicioPadreId?: number
   servicioId?: number
   nombre: string
   categoria?: string
@@ -64,6 +65,7 @@ export default function CotizacionFormPage() {
         setFilas(c.detalle.map((i) => ({
           clave: clave(),
           tipo: i.tipo,
+          servicioPadreId: i.servicioPadreId ?? undefined,
           servicioId: i.servicioId ?? undefined,
           nombre: i.nombre,
           categoria: i.categoria,
@@ -109,13 +111,20 @@ export default function CotizacionFormPage() {
     setServicioElegido('')
   }
 
-  const agregarRepuesto = () => {
+  const agregarRepuesto = (servicioPadreId?: number) => {
     setErrores((e) => ({ ...e, items: '' }))
-    setFilas((fs) => [...fs, { clave: clave(), tipo: 'repuesto', nombre: '', descripcion: '', cantidad: 1, precio: 0 }])
+    setFilas(fs => {
+      const fila: Fila = { clave: clave(), tipo: 'repuesto', servicioPadreId, nombre: '', descripcion: '', cantidad: 1, precio: 0 }
+      const posicion = servicioPadreId ? fs.reduce((fin, f, i) => f.servicioId === servicioPadreId || f.servicioPadreId === servicioPadreId ? i + 1 : fin, 0) : fs.length
+      return [...fs.slice(0, posicion), fila, ...fs.slice(posicion)]
+    })
   }
 
   const cambiar = (k: string, cambios: Partial<Fila>) => setFilas((fs) => fs.map((f) => (f.clave === k ? { ...f, ...cambios } : f)))
-  const quitar = (k: string) => setFilas((fs) => fs.filter((f) => f.clave !== k))
+  const quitar = (k: string) => setFilas(fs => {
+    const servicio = fs.find(f => f.clave === k)?.servicioId
+    return fs.filter(f => f.clave !== k).map(f => servicio && f.servicioPadreId === servicio ? { ...f, servicioPadreId: undefined } : f)
+  })
 
   const guardar = async () => {
     const e: Record<string, string> = {}
@@ -135,7 +144,7 @@ export default function CotizacionFormPage() {
     const items: ItemEntrada[] = filas.map((f) =>
       f.tipo === 'servicio'
         ? { tipo: 'servicio', servicioId: f.servicioId!, cantidad: f.cantidad }
-        : { tipo: 'repuesto', descripcion: f.descripcion.trim(), cantidad: f.cantidad, precioUnitario: f.precio },
+        : { tipo: 'repuesto', servicioPadreId: f.servicioPadreId, descripcion: f.descripcion.trim(), cantidad: f.cantidad, precioUnitario: f.precio },
     )
     setGuardando(true)
     try {
@@ -210,7 +219,7 @@ export default function CotizacionFormPage() {
                 ))}
               </Select>
               <Button variant="secondary" leadingIcon={<IconMas />} disabled={!servicioElegido} onClick={agregarServicio}>Agregar servicio</Button>
-              <Button variant="secondary" leadingIcon={<IconMas />} onClick={agregarRepuesto}>Agregar repuesto o insumo</Button>
+              <Button variant="secondary" leadingIcon={<IconMas />} onClick={() => agregarRepuesto()}>Agregar insumo independiente</Button>
             </div>
 
             <div className="overflow-x-auto">
@@ -229,12 +238,13 @@ export default function CotizacionFormPage() {
                     <tr key={f.clave} className="border-t border-border-base align-top">
                       <td className="px-5 py-3">
                         <span className={cn('mb-1 inline-block rounded-[10px] px-1.5 py-px text-[12px] font-medium', f.tipo === 'servicio' ? 'bg-primary-soft text-primary-on-soft' : 'bg-warning-soft text-warning-fg')}>
-                          {f.tipo === 'servicio' ? 'Servicio' : 'Repuesto'}
+                          {f.tipo === 'servicio' ? 'Servicio' : f.servicioPadreId ? 'Insumo de ' + filas.find(s => s.servicioId === f.servicioPadreId)?.nombre : 'Repuesto'}
                         </span>
                         {f.tipo === 'servicio' ? (
                           <div>
                             <div className="text-[13px] font-semibold text-fg">{f.nombre}</div>
                             <div className="text-[12px] text-fg-subtle">{f.categoria}</div>
+                            <button type="button" className="mt-2 text-sm font-semibold text-link" onClick={() => agregarRepuesto(f.servicioId)}>Agregar insumo</button>
                         {f.tipo === 'servicio' && f.descripcion && <span className="mt-1 block whitespace-pre-wrap break-words text-xs text-fg-muted">Detalles del servicio: {f.descripcion}</span>}
                           </div>
                         ) : (

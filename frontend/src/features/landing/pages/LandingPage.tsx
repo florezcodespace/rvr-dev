@@ -15,7 +15,7 @@ import { Servicios } from '../components/Servicios'
  * Landing pública · «Cristal»: vidrio translúcido sobre luces azules del logo,
  * navegación flotante y entradas animadas. Sin fotos ni degradados.
  */
-export default function LandingPage() {
+export default function LandingPage({ enPortal = false }: { enPortal?: boolean }) {
   const { datos, cargando, error, recargar } = useRecurso(cargarCatalogo, undefined)
   const servicios = datos?.items ?? []
 
@@ -48,10 +48,11 @@ export default function LandingPage() {
     }
   }, [])
 
+  const Contenido = enPortal ? 'div' : 'main'
   return (
     <div className="relative min-h-dvh overflow-x-clip">
-      <NavegacionLanding />
-      <main>
+      {!enPortal && <NavegacionLanding />}
+      <Contenido>
         <PortalMarca />
         <CintaSectores />
         <Servicios catalogo={servicios} />
@@ -64,8 +65,8 @@ export default function LandingPage() {
           </section>
         )}
         <PorQueElegirnos />
-        <CierreLanding />
-      </main>
+        <CierreLanding enPortal={enPortal} />
+      </Contenido>
     </div>
   )
 }
