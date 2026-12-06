@@ -1,3 +1,4 @@
+import { tecnicoCompatible } from './disponibilidad.model.js'
 import type pg from 'pg'
 import { z } from 'zod'
 import { consultar, enTransaccion, unaFila } from '../db.js'
@@ -111,7 +112,7 @@ const intervalo = {
   minutos: z.number().int().min(1).max(1440).optional(),
 }
 
-async function reservarFranja(tx: pg.PoolClient, d: { disponibilidadId: number; horaInicio?: string; minutos?: number }) {
+async function reservarFranja(tx: pg.PoolClient, ordenId: number, d: { disponibilidadId: number; horaInicio?: string; minutos?: number }) {
   const franja = await unaFila<{ tecnico_id: number }>('SELECT tecnico_id FROM disponibilidad WHERE id=$1 FOR UPDATE', [d.disponibilidadId], tx)
   if (!franja) throw noEncontrado('esa franja de disponibilidad')
   const f = await unaFila<{ id: number; tecnico_id: number; inicio: string; fin: string }>(
@@ -120,8 +121,8 @@ async function reservarFranja(tx: pg.PoolClient, d: { disponibilidadId: number; 
        CROSS JOIN LATERAL (SELECT d.fecha+coalesce($2::time,d.hora_inicio) AS inicio) h
        CROSS JOIN LATERAL (SELECT h.inicio,coalesce(h.inicio + $3::int * interval '1 minute',d.fecha+d.hora_fin) AS fin) res
        JOIN v_intervalos_libres l ON l.id=d.id AND res.inicio>=l.inicio AND res.fin<=l.fin
-      WHERE d.id=$1 AND t.estado='activo' AND res.inicio>localtimestamp AND res.fin>res.inicio`,
-    [d.disponibilidadId,d.horaInicio ?? null,d.minutos ?? null], tx)
+      WHERE d.id=$1 AND t.estado='activo' AND ${tecnicoCompatible('$4')} AND res.inicio>localtimestamp AND res.fin>res.inicio`,
+    [d.disponibilidadId,d.horaInicio ?? null,d.minutos ?? null,ordenId], tx)
   if (!f) throw regla('FRANJA_NO_DISPONIBLE', 'Ese intervalo ya no está disponible. Revisa el horario y la duración.')
   await consultar("UPDATE disponibilidad SET estado='ocupada', motivo=NULL WHERE id=$1", [f.id], tx)
   return f
@@ -162,7 +163,7 @@ export async function agendar(d: z.infer<typeof datosAgendar>, usuarioId: number
     const orden = await unaFila<{ estado: string }>(`SELECT estado FROM orden WHERE id = $1`, [d.ordenId], tx)
     if (!orden) throw noEncontrado('esa orden')
     if (['finalizada', 'cancelada'].includes(orden.estado)) throw regla('ORDEN_CERRADA', 'La orden está cerrada: no se le pueden agendar visitas.')
-    const f = await reservarFranja(tx, d)
+    const f = await reservarFranja(tx, d.ordenId, d)
     const nueva = await unaFila<{ id: number }>(
       `INSERT INTO agendamiento (orden_id, tecnico_id, fecha_programada, fin_programado, estado, notas, disponibilidad_id)
        VALUES ($1, $2, $3::timestamp, $4::timestamp, 'pendiente', $5, $6) RETURNING id`,
@@ -196,7 +197,7 @@ export async function reprogramar(id: number, d: z.infer<typeof datosReprogramar
       `UPDATE agendamiento SET estado = 'reprogramada', notas = coalesce(notas || ' · ', '') || $2 WHERE id = $1`,
       [id, d.notas ? `Reprogramada: ${d.notas}` : 'Reprogramada'], tx)
     await liberarFranja(tx, v.disponibilidad_id)
-    const f = await reservarFranja(tx, d)
+    const f = await reservarFranja(tx, v.orden_id, d)
     const fila = await unaFila<{ id: number }>(
       `INSERT INTO agendamiento (orden_id, tecnico_id, fecha_programada, fin_programado, estado, notas, disponibilidad_id)
        VALUES ($1, $2, $3::timestamp, $4::timestamp, 'pendiente', $5, $6) RETURNING id`,

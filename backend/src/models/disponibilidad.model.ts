@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { consultar, unaFila } from '../db.js'
-import { textoOpcional } from '../utils/comun.js'
+import { sinTildes, textoOpcional } from '../utils/comun.js'
 import { noEncontrado, regla } from '../utils/errores.js'
 
 /** Servicios · Gestión de Horarios Técnicos (HU_28 – HU_30). */
@@ -70,7 +70,23 @@ export async function listar(p: z.infer<typeof filtroFranjas>) {
   return filas.map(aFranja)
 }
 
+// t es el técnico de la consulta exterior. Una visita puede cubrir uno de los servicios de una orden mixta.
+export const tecnicoCompatible = (orden: string) => `EXISTS (
+  SELECT 1 FROM detalle_orden dord
+    JOIN detalle_cotizacion dc ON dc.id=dord.detalle_cotizacion_id
+    JOIN servicio s ON s.id=dc.servicio_id
+   WHERE dord.orden_id=${orden} AND ${sinTildes("coalesce(t.especialidad,'')")} ~
+     CASE s.categoria
+       WHEN 'Mantenimiento' THEN '(^mantenimiento$|computador|impresora|soporte tecnico|mantenimiento de equipos)'
+       WHEN 'Redes' THEN '(redes|red ip|cableado)'
+       WHEN 'Servidores' THEN 'servidor'
+       WHEN 'Cámaras de seguridad' THEN '(camara|videovigilancia|cctv)'
+       WHEN 'Alarmas' THEN 'alarma'
+     END
+)`
+
 export const filtroLibres = z.object({
+  ordenId: z.coerce.number().int().positive().optional(),
   fecha: fecha.optional().catch(undefined),
   tecnico: z.coerce.number().int().positive().optional().catch(undefined),
   especialidad: z.string().trim().max(100).optional().catch(undefined),
@@ -84,10 +100,11 @@ export async function libres(p: z.infer<typeof filtroLibres>) {
               to_char(h.fin,'HH24:MI') AS hora_fin, 'disponible' AS estado
          FROM v_intervalos_libres h JOIN disponibilidad d ON d.id=h.id JOIN tecnico t ON t.id=d.tecnico_id
         WHERE d.fecha=coalesce($1::date,current_date) AND t.estado='activo'
+          AND ($4::int IS NULL OR ${tecnicoCompatible('$4')})
           AND h.fin > date_trunc('minute',localtimestamp)+interval '1 minute'
           AND ($2::int IS NULL OR t.id=$2) AND ($3::text IS NULL OR t.especialidad=$3)
         ORDER BY hora_inicio, tecnico`,
-    [p.fecha ?? null, p.tecnico ?? null, p.especialidad || null],
+    [p.fecha ?? null, p.tecnico ?? null, p.especialidad || null, p.ordenId ?? null],
   )
   return filas.map(aFranja)
 }

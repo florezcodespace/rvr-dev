@@ -16,6 +16,7 @@
     "@electric-sql/pglite": "^0.5.8",
     "@hookform/resolvers": "^5.9.1",
     "clsx": "^2.1.1",
+    "pdfjs-dist": "^5.7.284",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-hook-form": "^7.87.0",

@@ -5,7 +5,7 @@ import { DETALLE, ROUTES } from '@app/routes/paths'
 import { EstadoBadge, Listado, VisorArchivo, type Columna } from '@shared/components/data'
 import { Datos } from '@shared/components/detalle'
 import { AreaTexto } from '@shared/components/form/Campos'
-import { Alert, Button, Modal, SearchInput, Spinner, Tabs } from '@shared/components/ui'
+import { Alert, Button, SearchInput, Spinner, Tabs } from '@shared/components/ui'
 import { ESTADO_COMPROBANTE_META, etiquetaReferencia } from '@shared/domain/estados'
 import { useFiltros } from '@shared/hooks/useFiltros'
 import { useRecurso } from '@shared/hooks/useRecurso'
@@ -33,6 +33,8 @@ export default function ComprobantesPage() {
     else sig.delete('id')
     setParams(sig, { replace: true })
   }
+
+  if (abiertoId) return <RevisarComprobante key={abiertoId} id={abiertoId} onCerrar={() => abrir(null)} onHecho={recargar} />
 
   const columnas: Columna<Comprobante>[] = [
     { clave: 'fecha', titulo: 'Enviado', ancho: '160px', render: (c) => <span className="font-mono whitespace-nowrap text-[12px] text-fg">{formatearFechaHora(c.fechaEnvio)}</span> },
@@ -81,7 +83,7 @@ export default function ComprobantesPage() {
         pagina={datos ?? undefined}
         onPagina={f.setPagina}
       />
-      {abiertoId && <RevisarComprobante id={abiertoId} onCerrar={() => abrir(null)} onHecho={recargar} />}
+
     </>
   )
 }
@@ -137,21 +139,10 @@ function RevisarComprobante({ id, onCerrar, onHecho }: { id: number; onCerrar: (
   const saldoDespues = c ? Math.max(c.venta.saldo - c.monto, 0) : 0
 
   return (
-    <Modal abierto onCerrar={onCerrar} ancho="xl" titulo={c ? `Comprobante de ${c.cliente?.nombre ?? 'cliente'}` : 'Comprobante'}
-      descripcion={c ? `${c.orden?.codigo ?? c.cotizacion?.numero} · enviado el ${formatearFechaHora(c.fechaEnvio)}` : undefined}
-      pie={puede ? (
-        rechazando ? (
-          <>
-            <Button variant="secondary" onClick={() => { setRechazando(false); setError(null) }}>Volver</Button>
-            <Button variant="danger" loading={enviando} onClick={() => void rechazar()}>Rechazar comprobante</Button>
-          </>
-        ) : (
-          <>
-            <Button variant="secondary" onClick={() => setRechazando(true)}>Rechazar…</Button>
-            <Button loading={enviando} onClick={() => void aprobar()}>{c?.cotizacion && !c.orden ? 'Confirmar anticipo y crear orden' : 'Aprobar y registrar abono'}</Button>
-          </>
-        )
-      ) : <Button variant="secondary" onClick={onCerrar}>Cerrar</Button>}>
+    <section className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 sm:p-7">
+      <button type="button" className="self-start text-link" onClick={onCerrar}>← Volver a comprobantes</button>
+      <h1 className="text-2xl font-bold">{c ? `Comprobante de ${c.cliente?.nombre ?? 'cliente'}` : 'Comprobante'}</h1>
+      {c && <p>{c.orden?.codigo ?? c.cotizacion?.numero} · {formatearFechaHora(c.fechaEnvio)}</p>}
       {!c && !error && <div className="grid place-items-center py-16"><Spinner /></div>}
       {c && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
@@ -196,6 +187,19 @@ function RevisarComprobante({ id, onCerrar, onHecho }: { id: number; onCerrar: (
         </div>
       )}
       {!c && error && <Alert tone="danger" title="No pudimos cargar el comprobante" description={error} />}
-    </Modal>
+      <div className="flex flex-wrap justify-end gap-2">{puede ? (
+        rechazando ? (
+          <>
+            <Button variant="secondary" onClick={() => { setRechazando(false); setError(null) }}>Volver</Button>
+            <Button variant="danger" loading={enviando} onClick={() => void rechazar()}>Rechazar comprobante</Button>
+          </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={() => setRechazando(true)}>Rechazar…</Button>
+            <Button loading={enviando} onClick={() => void aprobar()}>{c?.cotizacion && !c.orden ? 'Confirmar anticipo y crear orden' : 'Aprobar y registrar abono'}</Button>
+          </>
+        )
+      ) : <Button variant="secondary" onClick={onCerrar}>Cerrar</Button>}</div>
+    </section>
   )
 }

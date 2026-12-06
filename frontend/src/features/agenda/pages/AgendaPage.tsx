@@ -6,7 +6,7 @@ import { DETALLE } from '@app/routes/paths'
 import { DataTable, EstadoBadge, type Columna } from '@shared/components/data'
 import { Datos } from '@shared/components/detalle'
 import { BuscadorOpciones } from '@shared/components/form/BuscadorOpciones'
-import { AreaTexto, FiltroSelect, Select } from '@shared/components/form/Campos'
+import { AreaTexto, FiltroSelect } from '@shared/components/form/Campos'
 import { IconMas } from '@shared/components/icons'
 import { Alert, Button, Card, Modal, PageHeader, Spinner, Tabs } from '@shared/components/ui'
 import { ESTADO_VISITA_META, ESTADOS_VISITA, type EstadoVisita } from '@shared/domain/estados'
@@ -163,24 +163,22 @@ export default function AgendaPage() {
 }
 
 /** Elegir fecha y franja libre (CA_51_02 / CA_53_02). */
-function SelectorFranja({ valor, onElegir, excluirTecnico }: { valor: FranjaLibre | null; onElegir: (f: FranjaLibre | null) => void; excluirTecnico?: number }) {
+function SelectorFranja({ ordenId, valor, onElegir, excluirTecnico }: { ordenId: number; valor: FranjaLibre | null; onElegir: (f: FranjaLibre | null) => void; excluirTecnico?: number }) {
   const [fecha, setFecha] = useState(sumarDias(hoyISO(), 1))
-  const [especialidad, setEspecialidad] = useState('')
-  const [especialidades, setEspecialidades] = useState<string[]>([])
-  const clave = `${fecha}|${especialidad}`
+
+  const clave = `${fecha}|${ordenId}`
   const [resultado, setResultado] = useState<{ clave: string; libres: FranjaLibre[] } | null>(null)
   // Mientras llega la consulta de la fecha nueva se muestra «cargando»
   const libres = resultado?.clave === clave ? resultado.libres : null
 
-  useEffect(() => { agendaService.especialidades().then(setEspecialidades).catch(() => undefined) }, [])
   useEffect(() => {
     let activo = true
-    const k = `${fecha}|${especialidad}`
-    agendaService.libres({ fecha, especialidad })
+    const k = `${fecha}|${ordenId}`
+    agendaService.libres({ fecha, ordenId })
       .then((l) => activo && setResultado({ clave: k, libres: l }))
       .catch(() => activo && setResultado({ clave: k, libres: [] }))
     return () => { activo = false }
-  }, [fecha, especialidad])
+  }, [fecha, ordenId])
 
   const porTecnico = useMemo(() => {
     const m = new Map<string, FranjaLibre[]>()
@@ -192,14 +190,10 @@ function SelectorFranja({ valor, onElegir, excluirTecnico }: { valor: FranjaLibr
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <CampoFecha label="Fecha de la visita" valor={fecha} min={hoyISO()} onChange={(v) => { setFecha(v); onElegir(null) }} />
-        <Select label="Especialidad" value={especialidad} onChange={(e) => { setEspecialidad(e.target.value); onElegir(null) }}>
-          <option value="">Todas</option>
-          {especialidades.map((e) => <option key={e} value={e}>{e}</option>)}
-        </Select>
       </div>
       <div className="text-[13px] font-semibold text-fg">Técnicos activos con franja disponible</div>
       {!libres && <div className="flex justify-center py-4"><Spinner /></div>}
-      {libres?.length === 0 && <p className="m-0 rounded-[10px] border border-dashed border-border-strong p-4 text-center text-[13px] text-fg-muted">No hay franjas disponibles ese día. Prueba otra fecha o registra disponibilidad en Horarios técnicos.</p>}
+      {libres?.length === 0 && <p className="m-0 rounded-[10px] border border-dashed border-border-strong p-4 text-center text-[13px] text-fg-muted">No hay técnicos con una especialidad compatible y tiempo libre ese día. Prueba otra fecha o registra disponibilidad en Horarios técnicos.</p>}
       <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto">
         {porTecnico.map(([claveT, franjas]) => {
           const [nombre, esp] = claveT.split('|')
@@ -281,7 +275,9 @@ function FormAgendar({ abierto, ordenInicial, onCerrar, onHecho }: { abierto: bo
           valor={orden}
           onChange={id => {
             setOrden(id)
-            if (franja) setMinutos(String(ordenes.find(o => String(o.id) === id)?.duracionMin || minutosFranja(franja)))
+            setFranja(null)
+            setInicio('')
+            setMinutos('')
           }}
           vacio="Ninguna orden en proceso coincide con la búsqueda."
           opciones={ordenes.map((o) => ({
@@ -294,7 +290,7 @@ function FormAgendar({ abierto, ordenInicial, onCerrar, onHecho }: { abierto: bo
             elegida.visitasPendientes ? `Ya tiene ${elegida.visitasPendientes} visita(s) pendiente(s).` : null,
           ].filter(Boolean).join(' ') || undefined : undefined}
         />
-        <SelectorFranja valor={franja} onElegir={f => { setFranja(f); setInicio(f?.horaInicio ?? ''); setMinutos(f ? String(elegida?.duracionMin || minutosFranja(f)) : '') }} />
+        {orden && <SelectorFranja key={orden} ordenId={Number(orden)} valor={franja} onElegir={f => { setFranja(f); setInicio(f?.horaInicio ?? ''); setMinutos(f ? String(elegida?.duracionMin || minutosFranja(f)) : '') }} />}
         {franja && <Intervalo inicio={inicio} minutos={minutos} setInicio={setInicio} setMinutos={setMinutos} />}
         {franja && elegida && elegida.duracionMin > minutosFranja(franja) && (
           <Alert tone="warning" title="El servicio dura más que la franja"
@@ -388,7 +384,7 @@ function DetalleVisita({ visita, onCerrar, onHecho }: { visita: Visita | null; o
         {modo === 'reprogramar' && (
           <>
             <Alert tone="info" title="La visita actual se conserva como «reprogramada»" description="Su franja se libera y se ocupa la nueva. Puedes elegir otro técnico para reasignarla." />
-            <SelectorFranja valor={franja} onElegir={f => { setFranja(f); setInicio(f?.horaInicio ?? ''); setMinutos(f ? String(visita.horaFin ? minutosFranja({ horaInicio: horaDe(visita.fechaProgramada), horaFin: visita.horaFin }) : minutosFranja(f)) : '') }} excluirTecnico={visita.tecnico.id} />
+            <SelectorFranja ordenId={visita.orden.id} valor={franja} onElegir={f => { setFranja(f); setInicio(f?.horaInicio ?? ''); setMinutos(f ? String(visita.horaFin ? minutosFranja({ horaInicio: horaDe(visita.fechaProgramada), horaFin: visita.horaFin }) : minutosFranja(f)) : '') }} excluirTecnico={visita.tecnico.id} />
             {franja && <Intervalo inicio={inicio} minutos={minutos} setInicio={setInicio} setMinutos={setMinutos} />}
             <AreaTexto label="Motivo del cambio (opcional)" value={notas} rows={2} maxLength={1000} onChange={(e) => setNotas(e.target.value)} />
           </>

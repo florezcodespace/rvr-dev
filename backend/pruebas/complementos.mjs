@@ -117,8 +117,12 @@ await pedir('PATCH', `/disponibilidad/${libre.id}/estado`, { token: A, cuerpo: {
 
 // ---------------------------------------------------------------- agenda: reprogramar y cancelar
 const agendables = (await pedir('GET', '/agenda/ordenes', { token: A })).datos
-const ord = (Array.isArray(agendables) ? agendables : agendables.items)[0]
-const disp = (await pedir('GET', `/disponibilidad/libres?fecha=${man}`, { token: A })).datos
+let ord, disp
+for (const candidata of (Array.isArray(agendables) ? agendables : agendables.items)) {
+  const opciones = (await pedir('GET', `/disponibilidad/libres?fecha=${man}&ordenId=${candidata.id}`, { token: A })).datos
+  if (opciones.length >= 2) { ord = candidata; disp = opciones; break }
+}
+ok(Boolean(ord), 'Hay una orden con dos franjas compatibles para probar reprogramación')
 const v = (await pedir('POST', '/agenda', { token: A, cuerpo: { ordenId: ord.id, disponibilidadId: disp[0].id }, esperado: 201 })).datos
 const otra = disp.find((x) => x.tecnicoId !== disp[0].tecnicoId) ?? disp[1]
 const rep = await pedir('POST', `/agenda/${v.id}/reprogramar`, { token: A, cuerpo: { disponibilidadId: otra.id, notas: 'Cliente pidió cambio' } })

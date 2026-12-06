@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { IconDescargar } from '@shared/components/icons'
 
-/**
- * [Feedback 12] Muestra una imagen o un PDF que llega como data URL.
- * El PDF se pasa a un blob: los navegadores no abren data URL de PDF en un iframe.
- */
+const VistaPdf = lazy(() => import('./VistaPdf'))
+
 export function VisorArchivo({ datos, tipo, nombre }: { datos: string; tipo: string; nombre: string }) {
   const [url, setUrl] = useState<string | null>(null)
 
@@ -37,7 +35,7 @@ export function VisorArchivo({ datos, tipo, nombre }: { datos: string; tipo: str
       </div>
       <div className="flex flex-1 items-center justify-center p-2">
         {tipo === 'application/pdf'
-          ? url && <iframe title={nombre} src={url} className="h-[460px] w-full rounded-[14px] border-0 bg-white" />
+          ? url && <Suspense fallback={<p>Cargando PDF…</p>}><VistaPdf url={url} nombre={nombre} /></Suspense>
           : <img src={datos} alt={`Comprobante ${nombre}`} className="max-h-[460px] max-w-full rounded-[14px] object-contain" />}
       </div>
     </div>

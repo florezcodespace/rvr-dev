@@ -1,5 +1,4 @@
 import { Outlet } from 'react-router-dom'
-import { PaletaBusqueda, usePaletaBusqueda } from '@features/busqueda'
 import { BarraInferior } from './components/BarraInferior'
 import { Sidebar } from './components/Sidebar'
 import { Topbar } from './components/Topbar'
@@ -13,7 +12,6 @@ import { useSidebar } from './useSidebar'
  */
 export function DashboardLayout() {
   const sidebar = useSidebar()
-  const paleta = usePaletaBusqueda()
 
   return (
     <div className="flex h-dvh overflow-hidden text-fg">
@@ -25,14 +23,14 @@ export function DashboardLayout() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar onBuscar={paleta.abrir} />
+        <Topbar />
         <main className="flex-1 overflow-y-auto">
           <Outlet />
         </main>
         <BarraInferior />
       </div>
 
-      <PaletaBusqueda abierta={paleta.abierta} onCerrar={paleta.cerrar} />
+
     </div>
   )
 }

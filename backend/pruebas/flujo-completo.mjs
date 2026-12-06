@@ -89,7 +89,7 @@ ok(publico.items.every((s) => s.categoria === 'Redes' && s.estado === 'activo'),
 
 // --------------------------------------------------- técnico y disponibilidad
 const tec = (await pedir('POST', '/tecnicos', { token: A, cuerpo: {
-  documento: `9${unico}0`, nombres: 'Pedro', apellidos: `Prueba${unico}`, especialidad: 'Redes', telefono: '3100000000',
+  documento: `9${unico}0`, nombres: 'Pedro', apellidos: `Prueba${unico}`, especialidad: 'Mantenimiento', telefono: '3100000000',
   correo: `pedro${unico}@rvrtec.co`, crearCuenta: true,
 }, esperado: 201 })).datos
 ok(tec.cuenta?.contrasenaTemporal, 'HU_22 técnico con cuenta para la app móvil')
@@ -172,7 +172,11 @@ await pedir('POST', '/ventas', { token: A, cuerpo: { ordenId: orden.id }, espera
 await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: aprobado.ventaId, monto: valorada.montoTotal + 1, tipoAbono: 'saldo', metodoPago: 'Nequi', detalle: { celular: '3001234567', titular: 'Cliente prueba' }, referencia: 'N-0' }, esperado: 422 })
 
 // ---------------------------------------------------------------- agenda
-const libres = (await pedir('GET', `/disponibilidad/libres?fecha=${dia}&tecnico=${tec.tecnico.id}`, { token: A })).datos
+const incompatible = (await pedir('GET', `/disponibilidad/libres?fecha=${dia}&tecnico=1&ordenId=${orden.id}`, { token: A })).datos
+ok(incompatible.length === 0, 'La orden de mantenimiento excluye al técnico de redes y servidores')
+const redes = (await pedir('GET', `/disponibilidad/libres?fecha=${dia}&tecnico=1`, { token: A })).datos
+if (redes.length) await pedir('POST', '/agenda', { token: A, cuerpo: { ordenId: orden.id, disponibilidadId: redes[0].id }, esperado: 422 })
+const libres = (await pedir('GET', `/disponibilidad/libres?fecha=${dia}&tecnico=${tec.tecnico.id}&ordenId=${orden.id}`, { token: A })).datos
 ok(libres.length === 1, 'CA_51_02 franjas libres del técnico')
 const visita = (await pedir('POST', '/agenda', { token: A, cuerpo: { ordenId: orden.id, disponibilidadId: libres[0].id }, esperado: 201 })).datos
 const franjaOcupada = (await pedir('GET', `/disponibilidad?tecnico=${tec.tecnico.id}&desde=${dia}&hasta=${dia}`, { token: A })).datos

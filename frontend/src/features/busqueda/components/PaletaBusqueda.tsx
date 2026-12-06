@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useClickAfuera } from '@shared/hooks/useClickAfuera'
 import { useNavigate } from 'react-router-dom'
 import { IconBuscar } from '@shared/components/icons'
 import { Spinner } from '@shared/components/ui'
@@ -19,10 +20,13 @@ function guardarReciente(termino: string) {
 }
 
 /**
- * Búsqueda global. Un solo campo sobre todos los módulos, con el teclado como
- * vía principal: ⌘K abre, las flechas recorren, Enter abre y Esc cierra.
+ * Búsqueda en la barra superior. Las flechas recorren los resultados y Enter abre el seleccionado.
  */
-export function PaletaBusqueda({ abierta, onCerrar }: { abierta: boolean; onCerrar: () => void }) {
+export function PaletaBusqueda() {
+  const [abierta, setAbierta] = useState(false)
+  const raiz = useRef<HTMLDivElement>(null)
+  const onCerrar = () => setAbierta(false)
+  useClickAfuera(raiz, onCerrar, abierta)
   const [termino, setTermino] = useState('')
   const [indice, setIndice] = useState(0)
   const [recientes, setRecientes] = useState<string[]>(leerRecientes)
@@ -85,18 +89,6 @@ export function PaletaBusqueda({ abierta, onCerrar }: { abierta: boolean; onCerr
     lista.current?.querySelector('[data-activo="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [indice, planos])
 
-  // Con la paleta abierta, la página de atrás no se desplaza.
-  useEffect(() => {
-    if (!abierta) return
-    const previo = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = previo
-    }
-  }, [abierta])
-
-  if (!abierta) return null
-
   const abrirResultado = (resultado: ResultadoBusqueda) => {
     guardarReciente(termino)
     onCerrar()
@@ -104,6 +96,7 @@ export function PaletaBusqueda({ abierta, onCerrar }: { abierta: boolean; onCerr
   }
 
   const alPulsar = (evento: React.KeyboardEvent) => {
+    if (!abierta) return
     if (evento.key === 'Escape') {
       evento.preventDefault()
       onCerrar()
@@ -126,39 +119,24 @@ export function PaletaBusqueda({ abierta, onCerrar }: { abierta: boolean; onCerr
   const sinResultados = termino.trim().length >= 2 && !cargando && planos.length === 0
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[12vh]"
-      role="presentation"
-      onClick={onCerrar}
-    >
-      <div className="anim-velo absolute inset-0 bg-[rgb(15_23_42/0.45)] backdrop-blur-[2px] dark:bg-[rgb(0_0_0/0.65)]" />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Búsqueda global"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={alPulsar}
-        className="anim-entrada relative flex max-h-[68vh] w-full max-w-[620px] flex-col overflow-hidden rounded-[24px] border border-[var(--rvr-glass-borde)] vidrio-denso"
-      >
-        <div className="flex flex-none items-center gap-3 border-b border-border-base px-4">
+    <div ref={raiz} onKeyDown={alPulsar} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) onCerrar() }}
+      className="relative min-w-0 max-w-[420px] flex-1">
+        <div className="flex items-center gap-2 rounded-xl border border-border-base bg-surface-muted px-3 focus-within:border-primary">
           <IconBuscar width="17" height="17" className="flex-none text-fg-faint" />
           <input
             ref={campo}
+            onFocus={() => setAbierta(true)} onClick={() => setAbierta(true)}
             type="text"
             value={termino}
             onChange={(e) => setTermino(e.target.value)}
             placeholder="Buscar órdenes, cotizaciones, clientes, técnicos, módulos…"
             aria-label="Buscar en el portal"
-            className="h-[54px] min-w-0 flex-1 bg-transparent text-[14.5px] text-fg outline-none placeholder:text-fg-faint"
+            className="h-[38px] min-w-0 flex-1 bg-transparent text-[14.5px] text-fg outline-none placeholder:text-fg-faint"
           />
           {cargando && <Spinner className="size-4 flex-none text-fg-faint" />}
-          <kbd className="flex-none rounded-[10px] border border-border-base bg-surface-muted px-1.5 py-0.5 font-mono text-[12px] text-fg-subtle">
-            ESC
-          </kbd>
         </div>
-
-        <div ref={lista} className="min-h-0 flex-1 overflow-y-auto p-2">
+        {abierta && (
+        <div ref={lista} className="absolute left-0 top-full z-50 mt-2 max-h-[60vh] w-[min(90vw,420px)] overflow-y-auto rounded-xl border border-border-base bg-surface p-2 shadow-lg">
           {termino.trim().length < 2 && (
             <div className="flex flex-col gap-1 p-1">
               {recientes.length > 0 && (
@@ -248,21 +226,7 @@ export function PaletaBusqueda({ abierta, onCerrar }: { abierta: boolean; onCerr
           ))}
         </div>
 
-        <div className="flex flex-none items-center gap-4 border-t border-border-base bg-surface-muted px-4 py-2 text-[12px] text-fg-subtle">
-          <span className="flex items-center gap-1.5">
-            <kbd className="rounded-[8px] border border-border-base bg-surface px-1 font-mono">↑↓</kbd>
-            moverse
-          </span>
-          <span className="flex items-center gap-1.5">
-            <kbd className="rounded-[8px] border border-border-base bg-surface px-1 font-mono">↵</kbd>
-            abrir
-          </span>
-          <span className="ml-auto flex items-center gap-1.5">
-            <kbd className="rounded-[8px] border border-border-base bg-surface px-1 font-mono">⌘K</kbd>
-            en cualquier momento
-          </span>
-        </div>
-      </div>
+        )}
     </div>
   )
 }

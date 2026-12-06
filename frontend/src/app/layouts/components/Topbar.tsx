@@ -1,38 +1,19 @@
+import { PaletaBusqueda } from '@features/busqueda'
 import { Link } from 'react-router-dom'
 import { InsigniaDemo } from '@app/demo/InsigniaDemo'
 import { ROUTES } from '@app/routes/paths'
 import { useAuth } from '@features/auth'
 import { PanelNotificaciones } from '@features/notificaciones'
-import { IconBuscar, IconSalir } from '@shared/components/icons'
+import { IconSalir } from '@shared/components/icons'
 import { Avatar } from '@shared/components/ui'
 import { nombreLegible } from '@shared/lib/format'
 
-export function Topbar({ onBuscar }: { onBuscar: () => void }) {
+export function Topbar() {
   const { usuario, logout } = useAuth()
 
   return (
     <header className="no-imprimir vidrio relative z-30 mx-3 mt-3 flex h-[60px] flex-none items-center gap-3 rounded-[20px] border border-[var(--rvr-glass-borde)] px-3 sm:mx-4 sm:gap-4 sm:px-4 md:ml-3">
-      {/* El buscador abre la paleta global (⌘K); no es un campo, es un disparador. */}
-      <button
-        type="button"
-        onClick={onBuscar}
-        aria-label="Buscar en el portal"
-        aria-keyshortcuts="Meta+K Control+K"
-        className="group flex h-[38px] max-w-[420px] min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-[12px] border border-border-base bg-surface-muted px-3 text-left transition-[border-color,background-color,box-shadow] duration-150 hover:border-border-strong hover:bg-surface focus-visible:ring-focus"
-      >
-        <IconBuscar
-          width="14"
-          height="14"
-          className="flex-none text-fg-faint transition-colors group-hover:text-fg-muted"
-        />
-        <span className="min-w-0 flex-1 truncate text-[13px] text-fg-faint">
-          Buscar orden, cotización, cliente o módulo…
-        </span>
-        <kbd className="hidden flex-none rounded-[10px] border border-border-base bg-surface px-1.5 py-px font-mono text-[12px] font-medium text-fg-subtle sm:block">
-          ⌘K
-        </kbd>
-      </button>
-
+      <PaletaBusqueda />
       <div className="ml-auto flex items-center gap-2.5 sm:gap-3.5">
         <InsigniaDemo className="hidden sm:inline-flex" />
         <PanelNotificaciones />

@@ -227,8 +227,8 @@ ON CONFLICT (id) DO NOTHING;
 -- servicio. Solo se aplica a los que aún tienen los valores por defecto.
 UPDATE servicio s SET duracion_estimada_min = v.minutos, dias_garantia = v.dias
   FROM (VALUES
-    (1, 90, 30), (2, 180, 60), (3, 60, 30), (4, 150, 15),
-    (5, 480, 90), (6, 240, 60), (7, 240, 90), (8, 90, 180),
+    (1, 90, 30), (2, 180, 90), (3, 60, 30), (4, 150, 30),
+    (5, 480, 120), (6, 240, 60), (7, 240, 90), (8, 90, 180),
     (9, 120, 180), (10, 360, 365), (11, 300, 365), (12, 90, 60)
   ) AS v(id, minutos, dias)
  WHERE s.id = v.id AND s.duracion_estimada_min = 60 AND s.dias_garantia = 30;
