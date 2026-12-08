@@ -31,7 +31,7 @@ export default function SolicitarPage() {
     return repuestos ? `Repuestos por valorar: ${repuestos}` : ''
   })
   const [direccion, setDireccion] = useState('')
-  const [errores, setErrores] = useState<{ descripcion?: string; direccion?: string; general?: string }>({})
+  const [errores, setErrores] = useState<{ direccion?: string; general?: string }>({})
   const [enviando, setEnviando] = useState(false)
 
   useEffect(() => {
@@ -47,7 +47,7 @@ export default function SolicitarPage() {
     try {
       const r = await portalService.solicitar({
         items: items.map((i) => ({ servicioId: i.servicioId, cantidad: i.cantidad, comentario: i.comentario?.trim() })),
-        descripcion: descripcion.trim(),
+        descripcion: descripcion.trim() || undefined,
         direccion: direccion.trim(),
       })
       vaciar()
@@ -115,13 +115,7 @@ export default function SolicitarPage() {
                   <div className="text-[12.5px] text-fg-subtle">{i.categoria} · desde {formatearMoneda(i.precioBase)}</div>
                 </div>
                 {/* Cantidad */}
-                <div className="ml-[60px] flex items-center rounded-[14px] border border-border-base bg-[var(--rvr-surface-raised)] p-1 sm:ml-0" aria-label={`Cantidad de ${i.nombre}`}>
-                  <button type="button" aria-label="Uno menos" disabled={i.cantidad <= 1} onClick={() => cambiarCantidad(i.servicioId, i.cantidad - 1)}
-                    className="flex size-8 cursor-pointer items-center justify-center rounded-[10px] text-[18px] text-fg-muted hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40">−</button>
-                  <CantidadServicio nombre={i.nombre} valor={i.cantidad} cambiar={n => cambiarCantidad(i.servicioId, n)} />
-                  <button type="button" aria-label="Uno más" disabled={i.cantidad >= 50} onClick={() => cambiarCantidad(i.servicioId, i.cantidad + 1)}
-                    className="flex size-8 cursor-pointer items-center justify-center rounded-[10px] text-[18px] text-fg-muted hover:bg-surface-muted disabled:opacity-40">+</button>
-                </div>
+                <CantidadServicio nombre={i.nombre} valor={i.cantidad} cambiar={n => cambiarCantidad(i.servicioId, n)} />
                 <button type="button" onClick={() => quitar(i.servicioId)} aria-label={`Quitar ${i.nombre}`}
                   className="ml-auto flex size-10 cursor-pointer items-center justify-center rounded-[12px] text-fg-subtle hover:bg-danger-soft hover:text-danger-fg sm:ml-0"><IconBorrar /></button>
                 <label className="flex w-full flex-col gap-1 text-sm font-medium text-fg">
@@ -135,7 +129,8 @@ export default function SolicitarPage() {
 
           <section className="vidrio flex flex-col gap-4 rounded-[24px] border border-[var(--rvr-glass-borde)] p-5">
             <h2 className="m-0 text-[16px] font-bold text-fg">2 · Detalles de la visita</h2>
-            <AreaTexto label="Cuéntanos qué pasa (opcional)" value={descripcion} rows={4} maxLength={2000} error={errores.descripcion}
+            <AreaTexto label="Dirección donde se presta el servicio (obligatoria)" required value={direccion} rows={2} maxLength={150} error={errores.direccion} onChange={(e) => setDireccion(e.target.value)} />
+            <AreaTexto label="Cuéntanos qué pasa (opcional)" value={descripcion} rows={3} maxLength={2000}
               onChange={(e) => setDescripcion(e.target.value)} placeholder="Ej. el computador se apaga solo y hace ruido; necesitamos cámaras en la entrada…" />
             <div className="flex flex-wrap gap-2">
               {['Se apaga solo', 'Está muy lento', 'No hay internet', 'Quiero instalar cámaras', 'Mantenimiento preventivo'].map((s) => (
@@ -143,7 +138,6 @@ export default function SolicitarPage() {
                   className="cursor-pointer rounded-full bg-surface-muted px-3 py-1.5 text-[12.5px] font-semibold text-fg-muted transition-colors hover:bg-primary-soft hover:text-fg">+ {s}</button>
               ))}
             </div>
-            <AreaTexto label="Dirección donde se presta el servicio" value={direccion} rows={2} maxLength={150} error={errores.direccion} onChange={(e) => setDireccion(e.target.value)} />
           </section>
         </div>
 

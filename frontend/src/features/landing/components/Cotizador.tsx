@@ -7,7 +7,8 @@ import { CLAVE_REPUESTOS, useCarrito } from '@shared/hooks/useCarrito'
 import { cn } from '@shared/lib/cn'
 import { formatearDuracion, formatearGarantia, formatearMoneda } from '@shared/lib/format'
 import type { ServicioCatalogo } from '@shared/lib/catalogo'
-import { descargarPdf, nombreConFecha } from '@shared/lib/exportar'
+import { descargarCotizacionPdf } from '@shared/lib/cotizacionPdf'
+import { nombreConFecha } from '@shared/lib/exportar'
 import { useAuth } from '@features/auth'
 import { IcoFlecha } from './iconos'
 import { Revelable, TituloSeccion } from './Seccion'
@@ -80,23 +81,22 @@ export function Cotizador({ catalogo }: { catalogo: ServicioCatalogo[] }) {
 
   const guardarPdf = () => {
     if (!titular.trim() || !elegidos.length) return
-    descargarPdf<ServicioCatalogo>(
-      nombreConFecha('cotizacion-estimada-rvr', 'pdf'),
-      { titulo: 'Cotización estimada', lineas: [
-        `A nombre de: ${titular.trim()}`,
-        ...(repuestos.trim() ? ['Repuestos por valorar (fuera del total):', ...(repuestos.trim().replace(/\s+/g, ' ').match(/.{1,90}(?:\s|$)|.{1,90}/g) ?? [])] : []),
-        'Precios de referencia en pesos colombianos. RvR confirma el valor final al enviar la cotización.',
-      ] },
-      [
-        { titulo: 'Servicio', valor: (s) => s.nombre, ancho: 3 },
-        { titulo: 'Duración', valor: (s) => formatearDuracion(s.duracionMin) },
-        { titulo: 'Garantía', valor: (s) => formatearGarantia(s.diasGarantia) },
-        { titulo: 'Precio desde', valor: (s) => s.precioBase, tipo: 'moneda' },
+    descargarCotizacionPdf(nombreConFecha('cotizacion-estimada-rvr', 'pdf'), {
+      titulo: 'Cotización estimada',
+      fecha: new Date().toLocaleDateString('es-CO', { dateStyle: 'long', timeZone: 'America/Bogota' }),
+      cliente: titular.trim(),
+      items: elegidos.map(s => ({
+        nombre: s.nombre,
+        comentario: `Duración: ${formatearDuracion(s.duracionMin)} · Garantía: ${formatearGarantia(s.diasGarantia)}`,
+        cantidad: 1, precioUnitario: s.precioBase, subtotal: s.precioBase,
+      })),
+      total,
+      datos: [
+        { etiqueta: 'Anticipo estimado (50 %)', valor: formatearMoneda(Math.round(total / 2)) },
+        ...(repuestos.trim() ? [{ etiqueta: 'Repuestos por valorar (fuera del total)', valor: repuestos.trim() }] : []),
+        { etiqueta: 'Precios de referencia en pesos colombianos', valor: 'RvR confirma el valor final al enviar la cotización.' },
       ],
-      elegidos,
-      ['Total estimado', null, null, total],
-      [{ etiqueta: 'Anticipo estimado (50 %)', valor: formatearMoneda(Math.round(total / 2)) }],
-    )
+    })
   }
 
   const cuantosEn = (c: string) => elegidos.filter((s) => s.categoria === c).length

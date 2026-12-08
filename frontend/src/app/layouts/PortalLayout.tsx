@@ -11,11 +11,9 @@ import { cn } from '@shared/lib/cn'
 
 const ENLACES = [
   { to: ROUTES.portal, label: 'Inicio', fin: true },
-  { to: ROUTES.portalPresentacion, label: 'Conoce RvR' },
   { to: ROUTES.portalCatalogo, label: 'Catálogo' },
   { to: ROUTES.portalCotizaciones, label: 'Cotizaciones' },
   { to: ROUTES.portalOrdenes, label: 'Órdenes' },
-  { to: ROUTES.portalPerfil, label: 'Perfil' },
 ]
 
 /**
@@ -38,20 +36,20 @@ function BarraPortal() {
   const { logout } = useAuth()
   const { unidades } = useCarrito()
   const [abierto, setAbierto] = useState(false)
-  const header = useRef<HTMLElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const botonMenu = useRef<HTMLButtonElement>(null)
-  useClickAfuera(header, () => setAbierto(false), abierto)
+  useClickAfuera(menu, () => setAbierto(false), abierto)
   const enlaces = ENLACES.map((e) => (
     <NavLink key={e.to} to={e.to} end={e.fin} onClick={() => setAbierto(false)} className={({ isActive }) =>
-      cn('rounded-[12px] px-3.5 py-2 text-[13.5px] font-semibold transition-colors',
+      cn('inline-flex min-h-11 items-center whitespace-nowrap rounded-xl px-3.5 text-sm font-semibold transition-colors',
         isActive ? 'bg-primary-soft text-primary-on-soft' : 'text-fg-muted hover:bg-primary-soft hover:text-fg')
     }>{e.label}</NavLink>
   ))
   return (
-    <header ref={header} className="no-imprimir sticky top-0 z-40 px-3 pt-3 sm:px-5 sm:pt-4" onKeyDown={(e) => {
+    <header className="no-imprimir sticky top-0 z-40 px-2 pt-2 sm:px-5 sm:pt-4" onKeyDown={(e) => {
       if (abierto && e.key === 'Escape') { setAbierto(false); botonMenu.current?.focus() }
     }}>
-      <div className="nav-cristal relative mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-2 rounded-[22px] border px-3 sm:px-4">
+      <div className="nav-cristal relative mx-auto flex h-16 max-w-[1350px] items-center justify-between gap-1 rounded-[22px] border px-2 sm:gap-4 sm:px-4">
         <Link to={ROUTES.portal} aria-label="Inicio del portal RvR" className="flex items-center gap-2.5 rounded-[14px]">
           <IconoMarca tamano={38} radio="28%" alt="" />
           <span className="hidden leading-tight sm:block">
@@ -60,23 +58,28 @@ function BarraPortal() {
           </span>
         </Link>
         <nav aria-label="Portal del cliente" className="hidden items-center gap-0.5 lg:flex">{enlaces}</nav>
-        <div className="flex items-center gap-2 text-[13.5px] font-semibold">
-          <InsigniaDemo className="hidden xl:inline-flex" />
+        <div className="flex items-center gap-1 whitespace-nowrap text-[13.5px] font-semibold sm:gap-2">
           <PanelNotificaciones textual />
-          <button onClick={() => void logout()} className="hidden cursor-pointer rounded-xl px-2 py-2 text-fg-muted hover:bg-primary-soft lg:block">Salir</button>
-          <Link to={ROUTES.portalSolicitar} className="pintura-boton boton-liquido inline-flex h-[42px] items-center rounded-[14px] px-3 text-on-primary sm:px-4">
-            Mi cotización{unidades > 0 && ` (${unidades})`}
+          <div ref={menu}>
+            <button ref={botonMenu} type="button" aria-expanded={abierto} aria-controls="menu-portal" onClick={() => setAbierto(!abierto)}
+              className="inline-flex h-11 cursor-pointer items-center rounded-xl px-2 text-fg-muted hover:bg-primary-soft aria-expanded:bg-primary-soft sm:px-3">
+              <span className="lg:hidden">Menú</span><span className="hidden lg:inline">Mi cuenta</span>
+            </button>
+            <nav id="menu-portal" aria-label="Más opciones del portal" className={cn('vidrio-denso absolute inset-x-0 top-full mt-2 gap-1 rounded-[20px] border border-border-base p-2 shadow-lg sm:right-4 sm:left-auto sm:w-60', abierto ? 'grid' : 'hidden')}>
+              <div className="grid border-b border-border-base pb-1 lg:hidden">{enlaces}</div>
+              <NavLink to={ROUTES.portalPerfil} className="rounded-xl px-3.5 py-3 hover:bg-primary-soft aria-[current=page]:bg-primary-soft">Mi perfil</NavLink>
+              <NavLink to={ROUTES.portalPresentacion} className="rounded-xl px-3.5 py-3 hover:bg-primary-soft aria-[current=page]:bg-primary-soft">Conoce RvR</NavLink>
+              <div className="flex items-center justify-between border-t border-border-base pt-1">
+                <button onClick={() => void logout()} className="cursor-pointer rounded-xl px-3.5 py-3 text-fg-muted hover:bg-surface-muted">Cerrar sesión</button>
+                <InsigniaDemo />
+              </div>
+            </nav>
+          </div>
+          <Link to={ROUTES.portalSolicitar} className="pintura-boton boton-liquido inline-flex h-11 items-center gap-1 rounded-[14px] px-2.5 text-on-primary sm:px-4">
+            Mi cotización{unidades > 0 && <span className="rounded-full bg-white/20 px-1.5 text-xs tabular-nums">{unidades}</span>}
           </Link>
-          <button ref={botonMenu} type="button" aria-expanded={abierto} aria-controls="menu-portal" onClick={() => setAbierto(!abierto)}
-            className="h-11 rounded-[14px] border border-border-base bg-surface px-3 lg:hidden">{abierto ? 'Cerrar' : 'Menú'}</button>
         </div>
       </div>
-      {abierto && <nav id="menu-portal" aria-label="Portal del cliente" className="nav-cristal absolute inset-x-3 top-full mt-2 grid gap-1 rounded-[22px] border p-3 lg:hidden">
-        {enlaces}
-        <div className="flex items-center justify-between border-t border-border-base px-3 pt-2">
-          <InsigniaDemo /><button onClick={() => void logout()} className="py-2 text-sm font-semibold text-fg-muted">Cerrar sesión</button>
-        </div>
-      </nav>}
     </header>
   )
 }

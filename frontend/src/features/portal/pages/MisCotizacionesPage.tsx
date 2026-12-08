@@ -110,7 +110,7 @@ export default function MisCotizacionesPage() {
               const meta = ESTADO_COTIZACION_META[c.estado]
               return (
                 <li key={c.id} className="anim-entrada" style={varsCss({ '--retraso': `${Math.min(i, 8) * 40}ms` })}>
-                  <Link to={DETALLE.portalCotizacion(c.id)} className="vidrio tarjeta-viva reflejo flex items-center gap-4 rounded-[22px] border border-[var(--rvr-glass-borde)] p-4">
+                  <Link to={DETALLE.portalCotizacion(c.id) + (c.anticipo === 'por_reportar' ? '?vista=anticipo' : '')} className="vidrio tarjeta-viva reflejo flex flex-wrap items-center gap-3 rounded-[22px] border border-[var(--rvr-glass-borde)] p-4">
                     <span className="flex size-12 flex-none flex-col items-center justify-center rounded-[15px] text-white" style={{ background: meta.color }}>
                       <IconCotizaciones width="20" height="20" />
                     </span>
@@ -135,6 +135,9 @@ export default function MisCotizacionesPage() {
                       <div className="font-display text-[18px] font-extrabold whitespace-nowrap text-fg">{c.montoTotal === null ? 'En valoración' : formatearMoneda(c.montoTotal)}</div>
                       <div className="text-[12px] text-fg-subtle">{formatearFecha(c.fecha)}</div>
                     </div>
+                    {c.anticipo && <span className="w-full border-t border-border-base pt-2 text-sm font-semibold text-link">
+                      {c.anticipo === 'en_revision' ? 'Anticipo en revisión' : 'Subir comprobante del anticipo →'}
+                    </span>}
                   </Link>
                 </li>
               )

@@ -1,3 +1,4 @@
+import type { DatosComprobante } from '@shared/components/pago/ReportarPago'
 import type { EstadoRevision } from '@shared/domain/estados'
 import { api, type Conteos, type Pagina } from '@shared/lib/api'
 import type { EstadoOrden, EstadoPago, MetodoPago } from '@shared/domain/estados'
@@ -9,6 +10,7 @@ export interface Venta {
   montoTotal: number
   montoAnticipo: number
   abonado: number
+  enRevision: number
   saldo: number
   anticipoCubierto: boolean
   estadoPago: EstadoPago
@@ -76,10 +78,10 @@ export const ventasService = {
   abonos: (p: { q: string; pagina: number; tipo: string; metodo: string; desde: string; hasta: string }) =>
     api.get<Pagina<Abono> & { totalFiltrado: number; metodos: string[] }>('/abonos', { ...p, porPagina: 15 }),
   ventasConSaldo: () => api.get<Venta[]>('/abonos/ventas-con-saldo'),
-  registrarAbono: (d: { ventaId: number; monto: number; tipoAbono: 'anticipo' | 'saldo'; metodoPago: string; referencia: string | null; detalle?: Record<string, string | number> | null }) =>
-    api.post<{ abonoId: number; ordenEnProceso: boolean; venta: VentaDetalle }>('/abonos', d),
   comprobantes: (p: { q: string; pagina: number; estado: string }) =>
     api.get<Pagina<Comprobante> & { conteos: Conteos }>('/comprobantes', { ...p, porPagina: 15 }),
+  subirComprobante: (ventaId: number, datos: DatosComprobante) =>
+    api.post<{ id: number; mensaje: string }>(`/comprobantes/venta/${ventaId}`, datos),
   comprobante: (id: number) => api.get<Comprobante>(`/comprobantes/${id}`),
   aprobarComprobante: (id: number) => api.post<Comprobante & { ordenEnProceso: boolean }>(`/comprobantes/${id}/aprobar`),
   rechazarComprobante: (id: number, motivo: string) => api.post<Comprobante>(`/comprobantes/${id}/rechazar`, { motivo }),

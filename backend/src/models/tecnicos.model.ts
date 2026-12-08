@@ -1,3 +1,5 @@
+import { asegurarHorarioBase } from './disponibilidad.model.js'
+import { CATEGORIAS } from './servicios.model.js'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import { consultar, enTransaccion, unaFila } from '../db.js'
@@ -112,6 +114,7 @@ export async function detalle(id: number) {
       LIMIT 100`,
     [id],
   )
+  if (fila.estado === 'activo') await asegurarHorarioBase(null, null, id, 14)
   const franjas = await unaFila<Record<string, number>>(
     `SELECT count(*) FILTER (WHERE estado = 'disponible')::int AS disponibles,
             count(*) FILTER (WHERE estado = 'ocupada')::int    AS ocupadas,
@@ -145,7 +148,8 @@ export const datosTecnico = z.object({
   correo: correoOpcional,
 })
 
-export const datosRegistro = datosTecnico.extend({ crearCuenta: z.boolean().default(false) })
+const especialidadCatalogo = z.enum(CATEGORIAS, { error: 'Selecciona una especialidad del catálogo.' })
+export const datosRegistro = datosTecnico.extend({ especialidad: especialidadCatalogo, crearCuenta: z.boolean().default(false) })
 
 async function documentoLibre(doc: string, excepto = 0) {
   if (await unaFila(`SELECT 1 FROM tecnico WHERE documento_identidad = $1 AND id <> $2`, [doc, excepto])) {
@@ -206,6 +210,9 @@ export async function crearCuenta(id: number) {
 /** HU_25 · Editar */
 export async function editar(id: number, d: z.infer<typeof datosTecnico>) {
   const actual = await detalle(id)
+  if (d.especialidad !== actual.especialidad && !especialidadCatalogo.safeParse(d.especialidad).success) {
+    throw regla('ESPECIALIDAD_INVALIDA', 'Selecciona una especialidad del catálogo.')
+  }
   await documentoLibre(d.documento, id)
   await enTransaccion(async (tx) => {
     await consultar(

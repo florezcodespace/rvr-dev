@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@shared/components/ui'
-import { descargarPdf } from '@shared/lib/exportar'
+import { descargarCotizacionPdf } from '@shared/lib/cotizacionPdf'
 import { formatearDuracion, formatearFechaHora, formatearMoneda } from '@shared/lib/format'
 
 interface Renglon {
@@ -9,30 +9,34 @@ interface Renglon {
 export interface RevisionOferta {
   numero: number; emitida: string; vence: string; vencida: boolean; condiciones: string
   decision: string | null; actor: string | null; decidida: string | null
-  documento: { cliente: string; documento: string; direccion: string; alcance: string; adicional: boolean; total: number; items: Renglon[] }
+  documento: { cliente: string; documento: string; telefono?: string; direccion: string; alcance: string; adicional: boolean; total: number; items: Renglon[] }
 }
 
 function descargar(numero: string, revision: Pick<RevisionOferta, 'numero' | 'documento' | 'emitida' | 'vence' | 'condiciones'>, tiempo: string) {
   const d = revision.documento
   const anticipo = Math.round(d.total / 2)
   const identificador = revision.numero ? `Rev. ${revision.numero}` : 'Copia histórica'
-  descargarPdf(`${numero}-${identificador}.pdf`, {
-    titulo: `Cotización ${numero} · ${identificador}`,
-    lineas: [`Cliente: ${d.cliente} · ${d.documento}`, `Emitida: ${formatearFechaHora(revision.emitida)} · Válida hasta: ${revision.vence || 'Sin registro'} (Colombia)`],
-  }, [
-    { titulo: 'Servicio / material', valor: (i: Renglon) => i.nombre, ancho: 3 },
-    { titulo: 'Cantidad', valor: (i) => i.cantidad, tipo: 'numero' },
-    { titulo: 'Valor unitario', valor: (i) => i.precioUnitario, tipo: 'moneda' },
-    { titulo: 'Subtotal', valor: (i) => i.subtotal, tipo: 'moneda' },
-  ], d.items, ['Total COP', null, null, d.total], [
-    { etiqueta: 'Tiempo estimado', valor: tiempo },
-    ...(d.adicional ? [] : [{ etiqueta: 'Anticipo estimado (50 %)', valor: formatearMoneda(anticipo) },
-      { etiqueta: 'Saldo tras anticipo', valor: formatearMoneda(d.total - anticipo) }]),
-  ], [
-    `Lugar del servicio: ${d.direccion || 'Sin especificar'}`, `Alcance: ${d.alcance || 'Ver detalle cotizado'}`,
-    ...d.items.filter(i => i.comentario || i.nombre.length > 45).map(i => `${i.nombre}${i.comentario ? ' · ' + i.comentario : ''}`),
-    'Términos y condiciones', revision.condiciones,
-  ])
+  descargarCotizacionPdf(`${numero}-${identificador}.pdf`, {
+    titulo: 'Cotización',
+    numero: `${numero} · ${identificador}`,
+    fecha: formatearFechaHora(revision.emitida),
+    cliente: d.cliente,
+    documento: d.documento,
+    telefono: d.telefono,
+    direccion: d.direccion,
+    items: d.items,
+    total: d.total,
+    datos: [
+      { etiqueta: 'Válida hasta', valor: revision.vence ? `${revision.vence} (Colombia)` : 'Sin registro' },
+      { etiqueta: 'Tiempo estimado', valor: tiempo },
+      ...(d.adicional ? [] : [
+        { etiqueta: 'Anticipo (50 %)', valor: formatearMoneda(anticipo) },
+        { etiqueta: 'Saldo tras anticipo', valor: formatearMoneda(d.total - anticipo) },
+      ]),
+      { etiqueta: 'Alcance', valor: d.alcance || 'Ver detalle cotizado' },
+      { etiqueta: 'Términos y condiciones', valor: revision.condiciones },
+    ],
+  })
 }
 
 export function OfertaEmitida({ numero, revisiones }: { numero: string; revisiones: RevisionOferta[] }) {
@@ -57,14 +61,14 @@ export function OfertaEmitida({ numero, revisiones }: { numero: string; revision
 
 interface OfertaAnterior {
   numero: string; estado: string; fechaEnvio: string | null; montoTotal: number | null
-  cliente: { nombre: string; documento: string }; direccion: string; descripcion: string; ordenOrigen: unknown
+  cliente: { nombre: string; documento: string; telefono?: string }; direccion: string; descripcion: string; ordenOrigen: unknown
   detalle: { nombre: string; tipo: string; descripcion: string; cantidad: number; precioUnitario: number | null; subtotal: number | null }[]
 }
 
 export function PdfHistorico({ oferta: c }: { oferta: OfertaAnterior }) {
   if (c.estado === 'solicitada' || !c.fechaEnvio || c.montoTotal === null) return null
   const documento = {
-    cliente: c.cliente.nombre, documento: c.cliente.documento, direccion: c.direccion, alcance: c.descripcion,
+    cliente: c.cliente.nombre, documento: c.cliente.documento, telefono: c.cliente.telefono, direccion: c.direccion, alcance: c.descripcion,
     total: c.montoTotal, adicional: Boolean(c.ordenOrigen), items: c.detalle.map(i => ({
       ...i, comentario: i.tipo === 'servicio' ? i.descripcion : '', duracionMin: 0, precioUnitario: i.precioUnitario ?? 0, subtotal: i.subtotal ?? 0,
     })),

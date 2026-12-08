@@ -34,7 +34,7 @@ export interface OrdenDetalle extends Omit<OrdenResumen, 'cliente'> {
     tecnico: string | null
     materiales: { id: number; descripcion: string; cantidad: number; fecha: string; tecnico: string | null }[]
   }
-  venta: { id: number; montoTotal: number; montoAnticipo: number; abonado: number; saldo: number; estadoPago: EstadoPago; fecha: string } | null
+  venta: { id: number; montoTotal: number; montoAnticipo: number; abonado: number; enRevision: number; saldo: number; estadoPago: EstadoPago; fecha: string } | null
   abonos: { id: number; monto: number; tipo: string; metodo: string; referencia: string; fecha: string }[]
   historial: { id: number; anterior: string | null; nuevo: string | null; descripcion: string; fecha: string; usuario: string | null }[]
   cotizaciones: { id: number; numero: string; estado: EstadoCotizacion; montoTotal: number; origen: string; fecha: string; recotizacion: boolean }[]

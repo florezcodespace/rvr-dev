@@ -98,12 +98,14 @@ const sinCuenta = tecs.find((t) => !t.cuentaMovil)
 const cuenta = await pedir('POST', `/tecnicos/${sinCuenta.id}/cuenta`, { token: A, esperado: 201 })
 ok(cuenta.datos?.cuenta?.contrasenaTemporal || cuenta.datos?.contrasenaTemporal, 'HU_22 crear cuenta móvil a un técnico existente')
 const tEd = await pedir('PUT', `/tecnicos/${sinCuenta.id}`, { token: A, cuerpo: {
-  documento: sinCuenta.documento, nombres: sinCuenta.nombres, apellidos: sinCuenta.apellidos, especialidad: 'Redes y cámaras', telefono: sinCuenta.telefono, correo: sinCuenta.correo,
+  documento: sinCuenta.documento, nombres: sinCuenta.nombres, apellidos: sinCuenta.apellidos, especialidad: 'Redes', telefono: sinCuenta.telefono, correo: sinCuenta.correo,
 } })
 ok(tEd.estado === 200, 'HU_25 técnico editado')
 
 // ---------------------------------------------------------------- disponibilidad
-const man = f(new Date(Date.now() + 2 * 864e5))
+const fechaFranjas = new Date(Date.now() + 2 * 864e5)
+while ([0, 6].includes(fechaFranjas.getDay())) fechaFranjas.setDate(fechaFranjas.getDate() + 1)
+const man = f(fechaFranjas)
 const franjas = (await pedir('GET', `/disponibilidad?desde=${man}&hasta=${man}`, { token: A })).datos
 const lista = Array.isArray(franjas) ? franjas : franjas.items
 const libre = lista.find((x) => x.estado === 'disponible')

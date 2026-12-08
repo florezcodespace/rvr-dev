@@ -136,8 +136,10 @@ export async function detalleOrden(id: number, conexion: Conexion = pool) {
       [id], conexion,
     ),
     // CA_50_05 · monto, anticipo y saldo de la venta
-    unaFila<{ id: number; monto_total: number; monto_anticipo: number; abonado: number; saldo: number; estado_pago: string; fecha_venta: Date }>(
-      `SELECT id, monto_total, monto_anticipo, abonado, saldo, estado_pago, fecha_venta FROM v_ventas WHERE orden_id = $1`,
+    unaFila<{ id: number; monto_total: number; monto_anticipo: number; abonado: number; en_revision: number; saldo: number; estado_pago: string; fecha_venta: Date }>(
+      `SELECT id, monto_total, monto_anticipo, abonado, saldo, estado_pago, fecha_venta,
+              (SELECT coalesce(sum(cp.monto),0) FROM comprobante_pago cp WHERE cp.venta_id=v.id AND cp.estado='pendiente') AS en_revision
+         FROM v_ventas v WHERE orden_id = $1`,
       [id], conexion,
     ),
     consultar<{ id: number; monto: number; tipo_abono: string; metodo_pago: string; referencia: string | null; fecha_abono: Date }>(
@@ -207,6 +209,7 @@ export async function detalleOrden(id: number, conexion: Conexion = pool) {
           montoTotal: venta.monto_total,
           montoAnticipo: venta.monto_anticipo,
           abonado: venta.abonado,
+          enRevision: venta.en_revision,
           saldo: venta.saldo,
           estadoPago: venta.estado_pago,
           fecha: iso(venta.fecha_venta),

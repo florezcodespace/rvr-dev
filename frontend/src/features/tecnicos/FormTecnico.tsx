@@ -1,3 +1,4 @@
+import { CATEGORIAS_SERVICIO } from '@shared/domain/estados'
 import { z } from 'zod'
 import { FormularioModal } from '@shared/components/form/FormularioModal'
 import { tecnicosService, type CuentaMovil, type Tecnico, type TecnicoDetalle } from './api'
@@ -20,17 +21,22 @@ export function FormTecnico({ abierto, tecnico, onCerrar, onGuardado }: {
   onCerrar: () => void
   onGuardado: (t: TecnicoDetalle, cuenta: CuentaMovil | null) => void
 }) {
+  const especialidades: string[] = [...CATEGORIAS_SERVICIO]
+  if (tecnico?.especialidad && !especialidades.includes(tecnico.especialidad)) especialidades.unshift(tecnico.especialidad)
   return (
     <FormularioModal
       key={tecnico?.id ?? 'nuevo'}
       abierto={abierto}
       onCerrar={onCerrar}
       titulo={tecnico ? `Editar a ${tecnico.nombre}` : 'Registrar técnico'}
-      descripcion={tecnico ? undefined : 'Queda activo y disponible para agendarle franjas y visitas.'}
+      descripcion={tecnico ? undefined : 'Horario habitual de lunes a viernes, de 8:00 a. m. a 6:00 p. m.'}
       textoGuardar={tecnico ? 'Guardar cambios' : 'Registrar técnico'}
       campos={[
         { nombre: 'documento', label: 'Documento de identidad', obligatorio: true, max: 20, valorInicial: tecnico?.documento },
-        { nombre: 'especialidad', label: 'Especialidad', max: 100, valorInicial: tecnico?.especialidad, placeholder: 'Redes, CCTV, servidores…' },
+        {
+          nombre: 'especialidad', label: 'Especialidad', tipo: 'select', obligatorio: true, valorInicial: tecnico?.especialidad,
+          opciones: [{ valor: '', label: 'Selecciona una especialidad' }, ...especialidades.map(valor => ({ valor, label: valor }))],
+        },
         { nombre: 'nombres', label: 'Nombres', obligatorio: true, max: 100, valorInicial: tecnico?.nombres },
         { nombre: 'apellidos', label: 'Apellidos', obligatorio: true, max: 100, valorInicial: tecnico?.apellidos },
         { nombre: 'telefono', label: 'Teléfono', tipo: 'tel', max: 20, valorInicial: tecnico?.telefono },
@@ -40,7 +46,7 @@ export function FormTecnico({ abierto, tecnico, onCerrar, onGuardado }: {
           ayuda: 'Con rol Técnico: consulta sus órdenes asignadas y registra visitas y reporte técnico desde el celular. Requiere el correo.',
         }]),
       ]}
-      schema={esquema}
+      schema={esquema.refine(v => Boolean(v.especialidad), { path: ['especialidad'], message: 'Selecciona una especialidad.' })}
       onGuardar={async (v) => {
         if (tecnico) onGuardado(await tecnicosService.editar(tecnico.id, v), null)
         else {

@@ -22,6 +22,7 @@ interface FilaVenta {
   monto_anticipo: number
   abonado: number
   saldo: number
+  en_revision: number
   estado_pago: string
   fecha_venta: Date
 }
@@ -29,7 +30,8 @@ interface FilaVenta {
 const SELECT_VENTA = `
   SELECT v.id, v.orden_id, o.codigo_orden, o.estado AS orden_estado, v.cliente_id,
          trim(c.nombres || ' ' || c.apellidos) AS cliente,
-         v.monto_total, v.monto_anticipo, v.abonado, v.saldo, v.estado_pago, v.fecha_venta
+         v.monto_total, v.monto_anticipo, v.abonado, v.saldo, v.estado_pago, v.fecha_venta,
+         (SELECT coalesce(sum(cp.monto),0) FROM comprobante_pago cp WHERE cp.venta_id=v.id AND cp.estado='pendiente') AS en_revision
     FROM v_ventas v
     JOIN orden o ON o.id = v.orden_id
     LEFT JOIN cliente c ON c.id = v.cliente_id
@@ -44,6 +46,7 @@ const aVenta = (f: FilaVenta) => ({
   abonado: f.abonado,
   // CA_56_02 · el saldo se calcula con los abonos cada vez que se consulta
   saldo: f.estado_pago === 'anulada' ? 0 : f.saldo,
+  enRevision: f.en_revision,
   anticipoCubierto: f.abonado >= f.monto_anticipo,
   estadoPago: f.estado_pago,
   fecha: iso(f.fecha_venta),

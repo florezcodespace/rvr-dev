@@ -19,3 +19,10 @@ export async function rechazar(req: Request, res: Response) {
   const { motivo } = comprobantes.datosRechazo.parse(req.body)
   res.json(await comprobantes.rechazar(id, motivo, req.sesion!.usuarioId))
 }
+
+export async function subirDeVenta(req: Request, res: Response) {
+  const ventaId = idRuta.parse(req.params.id)
+  const datos = comprobantes.datosComprobante.parse(req.body)
+  const id = await comprobantes.guardarComprobante(ventaId, req.sesion!.usuarioId, datos, 'administracion')
+  res.status(201).json({ id, mensaje: 'Comprobante subido. Quedó pendiente de revisión.' })
+}

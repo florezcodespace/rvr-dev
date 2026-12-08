@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@features/auth'
-import { ModalAbono, ModalVenta } from '@features/ventas'
+import { ModalComprobanteVenta, ModalVenta } from '@features/ventas'
 import { DETALLE, ROUTES } from '@app/routes/paths'
 import { EstadoBadge, SelectorEstado } from '@shared/components/data'
 import { Bloque, Datos, SinDatos, Volver } from '@shared/components/detalle'
@@ -40,7 +40,7 @@ export default function OrdenDetallePage() {
   const [notasItem, setNotasItem] = useState<Item | null>(null)
   const [verNotas, setVerNotas] = useState<Item | null>(null)
   const [venta, setVenta] = useState(false)
-  const [abono, setAbono] = useState(false)
+  const [subiendoComprobante, setSubiendoComprobante] = useState(false)
 
   if (error) return <div className="p-7"><Alert tone="danger" title="No pudimos cargar la orden" description={error} /></div>
   if (!o) return <div className="p-7"><SkeletonKpis /></div>
@@ -74,7 +74,7 @@ export default function OrdenDetallePage() {
             )}
             {!cerrada && tiene('agenda.agendar') && <Link to={`${ROUTES.agenda}?agendar=${o.id}`}><Button variant="secondary">Agendar visita</Button></Link>}
             {!o.venta && o.estado !== 'cancelada' && tiene('ventas.registrar') && <Button onClick={() => setVenta(true)}>Registrar venta</Button>}
-            {o.venta && o.venta.estadoPago !== 'anulada' && o.venta.saldo > 0 && tiene('abonos.registrar') && <Button onClick={() => setAbono(true)}>Registrar abono</Button>}
+            {o.venta && o.venta.estadoPago !== 'anulada' && o.venta.saldo > o.venta.enRevision && tiene('abonos.registrar') && <Button onClick={() => setSubiendoComprobante(true)}>Subir comprobante</Button>}
           </>
         }
       />
@@ -308,13 +308,8 @@ export default function OrdenDetallePage() {
         <p className="m-0 whitespace-pre-wrap text-[14px] text-fg">{verNotas?.notas || 'El técnico no dejó notas sobre este ítem.'}</p>
       </Modal>
       <ModalVenta abierto={venta} orden={{ id: o.id, codigo: o.codigo, total: o.totalItems }} onCerrar={() => setVenta(false)} onHecho={recargar} />
-      {o.venta && (
-        <ModalAbono
-          abierto={abono}
-          venta={{ id: o.venta.id, saldo: o.venta.saldo, montoAnticipo: o.venta.montoAnticipo, abonado: o.venta.abonado, anticipoCubierto: o.venta.abonado >= o.venta.montoAnticipo && o.venta.abonado > 0, codigo: o.codigo }}
-          onCerrar={() => setAbono(false)}
-          onHecho={recargar}
-        />
+      {subiendoComprobante && o.venta && (
+        <ModalComprobanteVenta venta={o.venta} onCerrar={() => setSubiendoComprobante(false)} onHecho={recargar} />
       )}
     </div>
   )

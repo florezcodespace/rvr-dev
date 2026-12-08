@@ -1,8 +1,8 @@
-import { ReportarPago } from '../components/ReportarPago'
+import { ReportarPago } from '@shared/components/pago/ReportarPago'
 import { CONTACTO } from '@features/landing/datos'
 import { OfertaEmitida, PdfHistorico } from '@shared/components/pago/OfertaEmitida'
 import { useCallback, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { DETALLE, ROUTES } from '@app/routes/paths'
 import { EstadoBadge } from '@shared/components/data'
 import { Volver } from '@shared/components/detalle'
@@ -27,7 +27,14 @@ export default function MiCotizacionPage() {
   const { mostrar } = useToast()
   const cargar = useCallback((cid: number) => portalService.cotizacion(cid), [])
   const { datos: c, error, recargar } = useRecurso(cargar, id)
-  const [reportando, setReportando] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const reportando = params.get('vista') === 'anticipo'
+  const setReportando = (abrir: boolean) => setParams(prev => {
+    const siguiente = new URLSearchParams(prev)
+    if (abrir) siguiente.set('vista', 'anticipo')
+    else siguiente.delete('vista')
+    return siguiente
+  }, { replace: true, preventScrollReset: true })
   const [decision, setDecision] = useState<'aprobada' | 'rechazada' | null>(null)
 
   if (error) return <Alert tone="danger" title="No encontramos esa cotización" description={error} />
@@ -80,7 +87,6 @@ export default function MiCotizacionPage() {
         </div>
       </PanelTinta>
 
-      {revision ? <OfertaEmitida key={c.id} numero={c.numero} revisiones={c.revisiones} /> : <PdfHistorico oferta={c} />}
       {vencida && <Alert tone="warning" title="La oferta está vencida" description={<a className="underline" href={`mailto:${CONTACTO.correo}?subject=${encodeURIComponent('Actualizar cotización ' + c.numero)}`}>Solicitar actualización por correo a RvR</a>} />}
       {c.estado === 'solicitada' && <Alert tone="info" title="Estamos valorando tu solicitud" description="Un técnico revisa lo que pediste. Te avisaremos aquí cuando la cotización esté lista." />}
       {c.estado === 'aprobada' && (
@@ -94,13 +100,16 @@ export default function MiCotizacionPage() {
             ? <Alert tone="info" title="Anticipo en revisión" description="Te avisaremos cuando RvR revise el comprobante." />
             : <>
                 {c.anticipoReportado?.motivo && <Alert tone="warning" title="Comprobante rechazado" description={c.anticipoReportado.motivo} />}
-                <p className="my-3 text-sm text-fg-muted">Si necesitas los datos para pagar, <a className="text-link underline" href={`mailto:${CONTACTO.correo}?subject=${encodeURIComponent('Anticipo ' + c.numero)}`}>contacta a RvR</a>. Después del pago, adjunta el comprobante con su referencia.</p>
-                <Button onClick={() => setReportando(true)}>Registrar anticipo</Button>
+                <p className="my-3 text-sm text-fg-muted">Si necesitas los datos para pagar, <a className="text-link underline" href={`mailto:${CONTACTO.correo}?subject=${encodeURIComponent('Anticipo ' + c.numero)}`}>contacta a RvR</a>. Después del pago, adjunta el comprobante de la transferencia.</p>
+                <Button onClick={() => setReportando(true)}>Subir comprobante del anticipo</Button>
               </>}
-          {reportando && <ReportarPago id={c.id} origen="cotizacion" maximo={anticipo} sugerido={anticipo} onCerrar={() => setReportando(false)} onHecho={recargar} />}
+          {reportando && c.anticipoReportado?.estado !== 'pendiente' && <ReportarPago
+            antes={<p className="text-sm text-fg-muted">Transfiere el 50 % de la cotización {c.numero}. Si necesitas los datos de la cuenta, <a className="font-semibold text-link underline" href={`mailto:${CONTACTO.correo}?subject=${encodeURIComponent('Anticipo ' + c.numero)}`}>pídelos a RvR</a>.</p>}
+            subir={datos => portalService.enviarComprobante(c.id, datos, 'cotizacion')} importes={{ anticipo, saldo: 0 }} onCerrar={() => setReportando(false)} onHecho={recargar} />}
         </section>
       )}
       {c.estado === 'rechazada' && <Alert tone="danger" title="Rechazaste esta cotización" description={c.motivoRechazo ? `Motivo: ${c.motivoRechazo}` : undefined} />}
+      {revision ? <OfertaEmitida key={c.id} numero={c.numero} revisiones={c.revisiones} /> : <PdfHistorico oferta={c} />}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* ---------- Detalle ---------- */}
@@ -200,6 +209,7 @@ export default function MiCotizacionPage() {
         onConfirmar={async () => {
           const r = await portalService.decidir(c.id, 'aprobada', null, revision?.numero, Boolean(revision))
           mostrar({ tono: 'exito', mensaje: r.mensaje })
+          if (!c.ordenOrigen && !c.orden) setReportando(true)
           recargar()
         }}
       />

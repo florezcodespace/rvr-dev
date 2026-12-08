@@ -12,7 +12,7 @@ import { useRecurso } from '@shared/hooks/useRecurso'
 import { useToast } from '@shared/hooks/useToast'
 import { formatearFechaHora, formatearMoneda } from '@shared/lib/format'
 import { ventasService, type AbonoVenta } from '../api'
-import { ModalAbono } from '../Modales'
+import { ModalComprobanteVenta } from '../Modales'
 
 /**
  * HU_56 · Estado de pago: total, anticipo, abonado y saldo recalculado con los
@@ -60,7 +60,7 @@ export default function VentaDetallePage() {
           <>
             <Link to={DETALLE.orden(v.orden.id)}><Button variant="secondary">Ver la orden</Button></Link>
             {vigente && tiene('ventas.cambiar_estado') && <Button variant="danger" onClick={() => setAnular(true)}>Anular venta</Button>}
-            {vigente && v.saldo > 0 && tiene('abonos.registrar') && <Button onClick={() => setAbono(true)}>Registrar abono</Button>}
+            {vigente && v.saldo > v.enRevision && tiene('abonos.registrar') && <Button onClick={() => setAbono(true)}>Subir comprobante</Button>}
           </>
         }
       />
@@ -82,10 +82,10 @@ export default function VentaDetallePage() {
         </Bloque>
         <Card className="flex min-h-[260px] flex-col overflow-hidden p-0">
           <div className="border-b border-border-base px-5 py-3.5 text-[14px] font-semibold text-fg">Historial de abonos</div>
-          <DataTable columnas={columnas} filas={v.abonos} claveFila={(a) => a.id} vacio={{ titulo: 'Sin abonos', descripcion: 'Registra el anticipo para iniciar el trabajo.' }} />
+          <DataTable columnas={columnas} filas={v.abonos} claveFila={(a) => a.id} vacio={{ titulo: 'Sin abonos', descripcion: 'Los pagos aparecen aquí cuando se aprueban sus comprobantes.' }} />
         </Card>
       </div>
-      <ModalAbono abierto={abono} venta={{ ...v, codigo: v.orden.codigo }} onCerrar={() => setAbono(false)} onHecho={recargar} />
+      {abono && <ModalComprobanteVenta venta={v} onCerrar={() => setAbono(false)} onHecho={recargar} />}
       <ConfirmarAccion
         abierto={anular}
         titulo="Anular la venta"

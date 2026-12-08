@@ -11,3 +11,5 @@ rutasComprobantes.get('/', permiso('abonos.revisar_comprobantes', 'abonos.listar
 rutasComprobantes.get('/:id', permiso('abonos.revisar_comprobantes', 'abonos.listar'), asincrono(comprobantes.detalle))
 rutasComprobantes.post('/:id/aprobar', permiso('abonos.revisar_comprobantes'), asincrono(comprobantes.aprobar))
 rutasComprobantes.post('/:id/rechazar', permiso('abonos.revisar_comprobantes'), asincrono(comprobantes.rechazar))
+
+rutasComprobantes.post('/venta/:id', permiso('abonos.registrar'), asincrono(comprobantes.subirDeVenta))

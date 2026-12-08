@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { consultar, unaFila } from '../db.js'
+import { consultar, enTransaccion, unaFila } from '../db.js'
 import { sinTildes, textoOpcional } from '../utils/comun.js'
 import { noEncontrado, regla } from '../utils/errores.js'
 
@@ -54,9 +54,36 @@ export const filtroFranjas = z.object({
   hasta: fecha.optional().catch(undefined),
 })
 
+// Los horarios manuales de una fecha tienen prioridad sobre el horario laboral.
+export async function asegurarHorarioBase(desde: string | null, hasta: string | null, tecnico: number | null, diasPorDefecto = 0) {
+  const faltantes = `
+    SELECT t.id AS tecnico_id, dia::date AS fecha
+      FROM tecnico t CROSS JOIN generate_series(
+        greatest(coalesce($1::date, current_date), current_date),
+        least(coalesce($2::date, coalesce($1::date, current_date) + $4::int), greatest(coalesce($1::date,current_date),current_date) + 120),
+        interval '1 day'
+      ) dia
+     WHERE t.estado='activo' AND ($3::int IS NULL OR t.id=$3)
+       AND extract(isodow FROM dia) BETWEEN 1 AND 5
+       AND NOT EXISTS (SELECT 1 FROM disponibilidad d WHERE d.tecnico_id=t.id AND d.fecha=dia::date)
+  `
+  const params = [desde, hasta, tecnico, diasPorDefecto]
+  await enTransaccion(async tx => {
+    // Las altas manuales toman este mismo bloqueo antes de cambiar las franjas.
+    const tecnicos = await consultar<{ id: number }>(
+      `SELECT id FROM tecnico WHERE id IN (SELECT tecnico_id FROM (${faltantes}) f) ORDER BY id FOR UPDATE`, params, tx)
+    if (!tecnicos.length) return
+    await consultar(
+      `INSERT INTO disponibilidad (tecnico_id, fecha, hora_inicio, hora_fin, horario_base)
+       SELECT tecnico_id, fecha, time '08:00', time '18:00', true FROM (${faltantes}) f
+        WHERE tecnico_id=ANY($5::int[])`, [...params, tecnicos.map(t => t.id)], tx)
+  })
+}
+
 /** HU_29 · disponibilidad por técnico y rango de fechas (CA_29_01, CA_29_03). */
 export async function listar(p: z.infer<typeof filtroFranjas>) {
   const desde = p.desde ?? new Date().toISOString().slice(0, 10)
+  await asegurarHorarioBase(desde, p.hasta ?? null, p.tecnico ?? null, 6)
   const filas = await consultar<FilaFranja>(
     `${SELECT}
       WHERE d.fecha BETWEEN $1::date AND coalesce($2::date, $1::date + 6)
@@ -94,6 +121,7 @@ export const filtroLibres = z.object({
 
 /** CA_51_02 · franjas libres para agendar (CA_30_02: ocupadas o bloqueadas no se ofrecen). */
 export async function libres(p: z.infer<typeof filtroLibres>) {
+  await asegurarHorarioBase(p.fecha ?? null, p.fecha ?? null, p.tecnico ?? null)
   const filas = await consultar<FilaFranja>(
     `SELECT d.id, d.tecnico_id, trim(t.nombres || ' ' || t.apellidos) AS tecnico, t.especialidad,
               d.fecha::text AS fecha, to_char(greatest(h.inicio,date_trunc('minute',localtimestamp)+interval '1 minute'),'HH24:MI') AS hora_inicio,
@@ -122,39 +150,47 @@ export const datosFranja = z.object({
 export async function registrar(d: z.infer<typeof datosFranja>) {
   // CA_28_02 · la hora de fin después de la de inicio
   if (d.horaFin <= d.horaInicio) throw regla('HORAS_INVALIDAS', 'La hora de fin debe ser posterior a la hora de inicio.')
-  const tecnico = await unaFila<{ estado: string }>(`SELECT estado FROM tecnico WHERE id = $1`, [d.tecnicoId])
-  if (!tecnico) throw noEncontrado('ese técnico')
-  if (tecnico.estado !== 'activo') throw regla('TECNICO_INACTIVO', 'El técnico está inactivo.')
+  return enTransaccion(async tx => {
+    const tecnico = await unaFila<{ estado: string }>('SELECT estado FROM tecnico WHERE id = $1 FOR UPDATE', [d.tecnicoId], tx)
+    if (!tecnico) throw noEncontrado('ese técnico')
+    if (tecnico.estado !== 'activo') throw regla('TECNICO_INACTIVO', 'El técnico está inactivo.')
 
-  const hasta = d.repetirHasta && d.repetirHasta > d.fecha ? d.repetirHasta : d.fecha
-  const dias = await consultar<{ dia: string }>(
-    `SELECT g::date::text AS dia FROM generate_series($1::date, $2::date, interval '1 day') g
-      WHERE $1::date = $2::date OR extract(isodow FROM g) < CASE WHEN $3 THEN 7 ELSE 6 END`,
-    [d.fecha, hasta, d.incluirSabados],
-  )
-  if (dias.length > 120) throw regla('RANGO_EXTENSO', 'Registra como máximo 120 días de una vez.')
+    const hasta = d.repetirHasta && d.repetirHasta > d.fecha ? d.repetirHasta : d.fecha
+    const dias = await consultar<{ dia: string }>(
+      `SELECT g::date::text AS dia FROM generate_series($1::date, $2::date, interval '1 day') g
+        WHERE $1::date = $2::date OR extract(isodow FROM g) < CASE WHEN $3 THEN 7 ELSE 6 END LIMIT 121`,
+      [d.fecha, hasta, d.incluirSabados], tx)
+    if (dias.length > 120) throw regla('RANGO_EXTENSO', 'Registra como máximo 120 días de una vez.')
 
-  const creadas: number[] = []
-  const cruzadas: string[] = []
-  for (const { dia } of dias) {
-    // CA_28_03 · sin cruces con otra franja del mismo técnico
-    const cruce = await unaFila(
-      `SELECT 1 FROM disponibilidad WHERE tecnico_id = $1 AND fecha = $2 AND $3::time < hora_fin AND hora_inicio < $4::time`,
-      [d.tecnicoId, dia, d.horaInicio, d.horaFin],
-    )
-    if (cruce) { cruzadas.push(dia); continue }
-    const fila = await unaFila<{ id: number }>(
-      `INSERT INTO disponibilidad (tecnico_id, fecha, hora_inicio, hora_fin, estado)
-       VALUES ($1, $2, $3, $4, 'disponible') RETURNING id`,
-      [d.tecnicoId, dia, d.horaInicio, d.horaFin],
-    )
-    creadas.push(fila!.id)
-  }
-
-  if (creadas.length === 0) {
-    throw regla('FRANJA_CRUZADA', 'La franja se cruza con otra del mismo técnico en esa fecha.', { cruzadas })
-  }
-  return { creadas: creadas.length, cruzadas }
+    let creadas = 0
+    const cruzadas: string[] = []
+    for (const { dia } of dias) {
+      const valores = [d.tecnicoId, dia, d.horaInicio, d.horaFin]
+      const cruces = await consultar<{ id: number; horario_base: boolean }>(
+        `SELECT id, horario_base FROM disponibilidad
+          WHERE tecnico_id=$1 AND fecha=$2 AND $3::time<hora_fin AND hora_inicio<$4::time
+          ORDER BY id FOR UPDATE`, valores, tx)
+      const [cruce] = cruces
+      if (!cruce) {
+        await consultar(
+          `INSERT INTO disponibilidad (tecnico_id, fecha, hora_inicio, hora_fin)
+           VALUES ($1, $2, $3, $4)`, valores, tx)
+        creadas++
+        continue
+      }
+      if (cruces.length === 1 && cruce.horario_base) {
+        const ajustada = await unaFila(
+          `UPDATE disponibilidad SET hora_inicio=$2, hora_fin=$3, horario_base=false
+            WHERE id=$1 AND estado='disponible'
+              AND NOT EXISTS (SELECT 1 FROM agendamiento WHERE disponibilidad_id=$1)
+            RETURNING id`, [cruce.id,d.horaInicio,d.horaFin], tx)
+        if (ajustada) { creadas++; continue }
+      }
+      cruzadas.push(dia)
+    }
+    if (!creadas) throw regla('FRANJA_CRUZADA', 'La franja se cruza con otra del mismo técnico en esa fecha.', { cruzadas })
+    return { creadas, cruzadas }
+  })
 }
 
 export const datosEstado = z.object({ estado: z.enum(['disponible', 'ocupada', 'bloqueada']), motivo: textoOpcional(255) })

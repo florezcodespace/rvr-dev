@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffectEvent, useLayoutEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@shared/lib/cn'
 
@@ -25,59 +25,51 @@ export function Modal({
   children: ReactNode
 }) {
   const panel = useRef<HTMLDivElement>(null)
-  const foco = useRef<Element | null>(null)
   const id = useId()
+  const cerrar = useEffectEvent(onCerrar)
 
-  const alPulsar = useCallback(
-    (evento: KeyboardEvent) => {
-      if (evento.key === 'Escape') {
-        evento.preventDefault()
-        onCerrar()
-        return
-      }
-      if (evento.key !== 'Tab' || !panel.current) return
+  useLayoutEffect(() => {
+    const dialogo = panel.current
+    if (!abierto || !dialogo) return
 
-      // Ciclo de foco: con el diálogo abierto, el tabulador no debe escaparse
-      // a la página de atrás.
-      const focalizables = panel.current.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      )
-      if (focalizables.length === 0) return
-      const primero = focalizables[0]!
-      const ultimo = focalizables[focalizables.length - 1]!
-
-      if (evento.shiftKey && document.activeElement === primero) {
-        evento.preventDefault()
-        ultimo.focus()
-      } else if (!evento.shiftKey && document.activeElement === ultimo) {
-        evento.preventDefault()
-        primero.focus()
-      }
-    },
-    [onCerrar],
-  )
-
-  useEffect(() => {
-    if (!abierto) return
-
-    foco.current = document.activeElement
+    const focoAnterior = document.activeElement
     const desbordePrevio = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+
+    const controles = () => Array.from(dialogo.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, [tabindex]',
+    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length > 0)
+
+    const alPulsar = (evento: KeyboardEvent) => {
+      if (evento.defaultPrevented || !dialogo.contains(document.activeElement)) return
+      if (evento.key === 'Escape') {
+        evento.preventDefault()
+        cerrar()
+      }
+      if (evento.key !== 'Tab') return
+
+      const disponibles = controles()
+      const destino = evento.shiftKey ? disponibles.at(-1) : disponibles[0]
+      const limite = evento.shiftKey ? disponibles[0] : disponibles.at(-1)
+      if (!destino || document.activeElement === limite || document.activeElement === dialogo) {
+        evento.preventDefault()
+        destino?.focus()
+      }
+    }
     document.addEventListener('keydown', alPulsar)
 
-    const cuadro = requestAnimationFrame(() => {
-      panel.current
-        ?.querySelector<HTMLElement>('input, select, textarea, button')
-        ?.focus()
-    })
+    const campo = controles().find(el => el.matches('input:not([readonly]), select, textarea:not([readonly])'))
+    if (!dialogo.contains(document.activeElement)) (campo ?? dialogo).focus()
 
     return () => {
       document.removeEventListener('keydown', alPulsar)
       document.body.style.overflow = desbordePrevio
-      cancelAnimationFrame(cuadro)
-      if (foco.current instanceof HTMLElement) foco.current.focus()
+      const focoActual = document.activeElement
+      if (focoAnterior instanceof HTMLElement && focoAnterior.isConnected && (dialogo.contains(focoActual) || focoActual === document.body)) {
+        focoAnterior.focus()
+      }
     }
-  }, [abierto, alPulsar])
+  }, [abierto])
 
   if (!abierto) return null
 
@@ -93,6 +85,7 @@ export function Modal({
 
       <div
         ref={panel}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-titulo`}

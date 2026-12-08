@@ -78,7 +78,7 @@ const aResumen = (f: FilaCot) => ({
 
 /** HU_41 · Ver detalle (también lo usa el portal del cliente). */
 interface DocumentoOferta {
-  cliente: string; documento: string; direccion: string; alcance: string; total: number; adicional: boolean
+  cliente: string; documento: string; telefono?: string; direccion: string; alcance: string; total: number; adicional: boolean
   items: { id: number; nombre: string; tipo: string; categoria: string; comentario: string; cantidad: number; precioUnitario: number; subtotal: number; duracionMin: number }[]
 }
 
@@ -424,7 +424,7 @@ export async function enviar(id: number, parametros: unknown) {
     if (!actual.valorada || actual.montoTotal <= 0) throw regla('SIN_VALORAR', 'Valora los ítems antes de enviarla.')
     const { dias, condiciones } = parametrosEnvio.parse(parametros)
     const documento: DocumentoOferta = {
-      cliente: actual.cliente.nombre, documento: actual.cliente.documento, direccion: actual.direccion,
+      cliente: actual.cliente.nombre, documento: actual.cliente.documento, telefono: actual.cliente.telefono, direccion: actual.direccion,
       alcance: actual.descripcion, total: actual.montoTotal, adicional: Boolean(actual.ordenOrigen),
       items: actual.detalle.map(({ id, nombre, tipo, categoria, descripcion, cantidad, precioUnitario, subtotal, duracionMin }) =>
         ({ id, nombre, tipo, categoria, comentario: tipo === 'servicio' ? descripcion : '', cantidad, precioUnitario, subtotal, duracionMin })),

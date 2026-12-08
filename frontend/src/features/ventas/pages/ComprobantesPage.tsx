@@ -149,7 +149,7 @@ function RevisarComprobante({ id, onCerrar, onHecho }: { id: number; onCerrar: (
           {c.archivo.datos ? <VisorArchivo datos={c.archivo.datos} tipo={c.archivo.tipo} nombre={c.archivo.nombre} /> : <div />}
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[13px] font-semibold text-fg">Lo que reporta el cliente</span>
+              <span className="text-[13px] font-semibold text-fg">Datos del pago reportado</span>
               <EstadoBadge meta={ESTADO_COMPROBANTE_META[c.estado]} />
             </div>
             <Datos columnas={1} items={[

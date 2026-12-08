@@ -8,6 +8,7 @@ import { worker } from '@electric-sql/pglite/worker'
 import esquema from '../../backend/db/01-esquema.sql?raw'
 import catalogos from '../../backend/db/02-catalogos.sql?raw'
 import migrarEmpresa from '../../backend/db/migraciones/2026-11-23-cuenta-empresarial.sql?raw'
+import horariosBase from '../../backend/db/migraciones/2026-12-07-horario-base-tecnicos.sql?raw'
 import plazosGarantia from '../../backend/db/migraciones/2026-12-05-garantias-catalogo.sql?raw'
 import insumos from '../../backend/db/migraciones/2026-12-02-insumos-por-servicio.sql?raw'
 import anticipos from '../../backend/db/migraciones/2026-12-02-anticipo-cotizacion.sql?raw'
@@ -29,8 +30,8 @@ function borrar(nombre: string) {
 }
 
 async function abrir(dataDir: string | undefined, zona: string) {
-  // Guardar en IndexedDB sin esperar a cada consulta: la demo responde antes.
-  const db = await PGlite.create(dataDir, { relaxedDurability: true })
+  // Una operación confirmada debe seguir disponible si el cliente recarga o cambia de cuenta.
+  const db = await PGlite.create(dataDir)
   await db.exec(`SET TimeZone = '${zona.replace(/'/g, '')}'`)
   const { rows } = await db.query<{ lista: boolean }>(`SELECT to_regclass('public.usuario') IS NOT NULL AS lista`)
   if (!rows[0]?.lista) {
@@ -49,6 +50,7 @@ async function abrir(dataDir: string | undefined, zona: string) {
   await db.exec(intervalos)
   await db.exec(anticipos)
   await db.exec(insumos)
+  await db.exec(horariosBase)
   await db.exec(plazosGarantia)
   return db
 }

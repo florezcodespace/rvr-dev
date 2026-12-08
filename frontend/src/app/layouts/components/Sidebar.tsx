@@ -137,24 +137,38 @@ export function Sidebar({
       )}
     >
       <div className="relative">
-        <Link
-          to={rutaInicial(usuario)}
-          title="Ir al panel"
-          className={cn(
-            'flex items-center gap-[11px] rounded-[14px] py-1.5 transition-colors hover:bg-surface-muted',
-            colapsado ? 'justify-center px-0' : 'px-2',
-          )}
-        >
-          <IconoMarca tamano={34} radio="27%" alt="" />
-          {!colapsado && (
-            <div className="min-w-0">
-              <div className="truncate text-[13.5px] font-semibold tracking-[-0.2px] text-fg">
-                Portal RvR
+        <div className={cn('flex items-center justify-between gap-1', colapsado && 'flex-col')}>
+          <Link
+            to={rutaInicial(usuario)}
+            title="Ir al panel"
+            className={cn(
+              'flex items-center gap-[11px] rounded-[14px] py-1.5 transition-colors hover:bg-surface-muted',
+              colapsado ? 'justify-center px-0' : 'px-2',
+            )}
+          >
+            <IconoMarca tamano={34} radio="27%" alt="" />
+            {!colapsado && (
+              <div className="min-w-0">
+                <div className="truncate text-[13.5px] font-semibold tracking-[-0.2px] text-fg">
+                  Portal RvR
+                </div>
+                <div className="text-[12px] font-medium text-fg-subtle">Tecnologías</div>
               </div>
-              <div className="text-[12px] font-medium text-fg-subtle">Tecnologías</div>
-            </div>
+            )}
+          </Link>
+          {puedeAlternar && (
+            <button
+              type="button"
+              onClick={onAlternar}
+              aria-expanded={!colapsado}
+              aria-label={colapsado ? 'Desplegar el menú' : 'Plegar el menú'}
+              title={colapsado ? 'Desplegar el menú' : 'Plegar el menú'}
+              className="flex size-9 flex-none cursor-pointer items-center justify-center rounded-[10px] text-fg-subtle transition-colors hover:bg-surface-muted hover:text-fg"
+            >
+              <IconPliegue colapsado={colapsado} />
+            </button>
           )}
-        </Link>
+        </div>
         <div className="mx-2 mt-3 h-px bg-border-base" />
       </div>
 
@@ -269,23 +283,6 @@ export function Sidebar({
             <IconSitio />
             {!colapsado && 'Sitio web'}
           </Link>
-
-          {puedeAlternar && (
-            <button
-              type="button"
-              onClick={onAlternar}
-              aria-pressed={colapsado}
-              aria-label={colapsado ? 'Desplegar el menú' : 'Plegar el menú'}
-              title={colapsado ? 'Desplegar el menú' : 'Plegar el menú'}
-              className={cn(
-                'flex cursor-pointer items-center gap-2 rounded-[10px] text-[12px] font-medium text-fg-subtle transition-colors hover:bg-surface-muted hover:text-fg',
-                colapsado ? 'size-[42px] justify-center' : 'h-9 flex-1 px-2',
-              )}
-            >
-              <IconPliegue colapsado={colapsado} />
-              {!colapsado && 'Plegar'}
-            </button>
-          )}
         </div>
 
         <Link

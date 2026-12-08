@@ -1,4 +1,4 @@
-import { ReportarPago } from '../components/ReportarPago'
+import { importesComprobante, ReportarPago } from '@shared/components/pago/ReportarPago'
 import { useCallback, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { DETALLE, ROUTES } from '@app/routes/paths'
@@ -37,8 +37,9 @@ export default function MiOrdenPage() {
   const proxima = o.visitas.find((v) => v.estado === 'pendiente')
   const avance = o.venta ? Math.round((o.venta.abonado / Math.max(o.venta.montoTotal, 1)) * 100) : 0
   const enRevision = o.comprobantes.filter((c) => c.estado === 'pendiente').reduce((s, c) => s + c.monto, 0)
-  const porReportar = o.venta && o.venta.estadoPago !== 'anulada' ? Math.max(o.venta.saldo - enRevision, 0) : 0
-  const anticipoPendiente = o.venta ? Math.max(0, o.venta.montoAnticipo - o.venta.abonado - enRevision) : 0
+  const importes = o.venta && o.venta.estadoPago !== 'anulada' ? importesComprobante({ ...o.venta, enRevision }) : null
+  const porReportar = importes?.saldo ?? 0
+  const anticipoPendiente = importes?.anticipo ?? 0
   const reclamoAbierto = o.garantia?.historialReclamos.some((r) => r.estado === 'pendiente')
   const g = o.garantia
   const diasGarantia = g ? Math.max(1, Math.round((+new Date(g.fechaFin) - +new Date(g.fechaInicio)) / 86_400_000)) : 0
@@ -135,7 +136,7 @@ export default function MiOrdenPage() {
               </div>
               {anticipoPendiente > 0 && <div className="rounded-2xl bg-primary-soft p-4"><p className="text-sm text-primary-on-soft">Anticipo por cubrir</p><strong className="text-2xl text-fg">{formatearMoneda(anticipoPendiente)}</strong></div>}
               {porReportar > 0 && (
-                <Button liquido fullWidth size="lg" onClick={() => setPagando(true)}>Ya pagué · Enviar comprobante</Button>
+                <Button liquido fullWidth size="lg" onClick={() => setPagando(true)}>Subir comprobante</Button>
               )}
               {enRevision > 0 && (
                 <p className="m-0 rounded-[14px] bg-primary-soft px-3.5 py-2.5 text-[12.5px] text-primary-on-soft">Tienes {formatearMoneda(enRevision)} en comprobantes por revisar: se descuentan del saldo cuando RvR los apruebe.</p>
@@ -247,7 +248,7 @@ export default function MiOrdenPage() {
           </ol>
         </section>
       </div>
-      {pagando && <ReportarPago id={o.id} maximo={porReportar} sugerido={anticipoPendiente || porReportar} onCerrar={() => setPagando(false)} onHecho={recargar} />}
+      {pagando && <ReportarPago subir={datos => portalService.enviarComprobante(o.id, datos)} importes={importes} onCerrar={() => setPagando(false)} onHecho={recargar} />}
       {reclamando && <ReclamarGarantia ordenId={o.id} onCerrar={() => setReclamando(false)} onHecho={recargar} />}
     </div>
   )

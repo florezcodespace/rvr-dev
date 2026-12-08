@@ -24,6 +24,7 @@ const formatoCop = (n: number) => n.toLocaleString('es-CO', { style: 'currency',
 
 export const datosComprobante = z.object({
   monto: z.coerce.number({ error: 'El monto debe ser un número' }).positive('El monto debe ser mayor que cero'),
+  concepto: z.enum(['anticipo', 'saldo']).optional(),
   metodoPago: z.enum(METODOS_PAGO, { error: 'Selecciona el método de pago' }),
   referencia: textoOpcional(100),
   detalle: detallePago.nullable().optional(),
@@ -36,16 +37,19 @@ export const datosComprobante = z.object({
     .refine((a) => a.datos.startsWith(`data:${a.tipo};base64,`), { message: 'El archivo no es válido', path: ['datos'] }),
 })
   .superRefine((d, ctx) => {
-    // Reporte por referencia y archivo; los clientes anteriores envían además datos del método.
+    // Los reportes por transferencia se verifican contra el comprobante.
+    if (d.concepto && d.metodoPago === 'Transferencia' && !d.detalle) return
+    // Compatibilidad con reportes existentes que indican el método y la referencia.
     if (d.detalle || !d.referencia?.trim()) revisarPago(d, ctx)
   })
   .transform((d) => ({ ...d, detalle: limpiarDetalle(d.metodoPago, d.detalle) }))
 
-/** Lo usa el portal: guarda el comprobante de una venta del cliente. */
-export async function guardarComprobante(ventaId: number, usuarioId: number, d: z.infer<typeof datosComprobante>) {
+/** Envía un comprobante de una venta a la bandeja de revisión. */
+export async function guardarComprobante(ventaId: number, usuarioId: number, d: z.infer<typeof datosComprobante>, origen: 'cliente' | 'administracion' = 'cliente') {
   return enTransaccion(async (tx) => {
-    const v = await unaFila<{ saldo: number; estado_pago: string; orden_id: number; codigo_orden: string; pendiente: number; pendientes: number }>(
-      `SELECT v.saldo, v.estado_pago, v.orden_id, o.codigo_orden,
+    await consultar('SELECT id FROM ventas WHERE id = $1 FOR UPDATE', [ventaId], tx)
+    const v = await unaFila<{ saldo: number; estado_pago: string; abonado: number; monto_anticipo: number; orden_id: number; codigo_orden: string; pendiente: number; pendientes: number }>(
+      `SELECT v.saldo, v.estado_pago, v.abonado, v.monto_anticipo, v.orden_id, o.codigo_orden,
               (SELECT coalesce(sum(monto), 0) FROM comprobante_pago WHERE venta_id = v.id AND estado = 'pendiente') AS pendiente,
               (SELECT count(*)::int FROM comprobante_pago WHERE venta_id = v.id AND estado = 'pendiente') AS pendientes
          FROM v_ventas v JOIN orden o ON o.id = v.orden_id WHERE v.id = $1`, [ventaId], tx)
@@ -53,7 +57,12 @@ export async function guardarComprobante(ventaId: number, usuarioId: number, d: 
     if (v.estado_pago === 'anulada') throw regla('VENTA_ANULADA', 'La venta de esta orden está anulada.')
     if (v.saldo <= 0) throw regla('SIN_SALDO', 'Esta orden ya está pagada.')
     if (v.pendientes >= 3) throw regla('MUCHOS_PENDIENTES', 'Ya tienes 3 comprobantes en revisión para esta orden. Espera a que los revisemos.')
-    const disponible = v.saldo - v.pendiente
+    const disponible = Math.round((v.saldo - v.pendiente) * 100) / 100
+    if (d.concepto) {
+      const anticipo = Math.round((v.monto_anticipo - v.abonado - v.pendiente) * 100) / 100
+      const esperado = d.concepto === 'anticipo' ? Math.min(anticipo, disponible) : disponible
+      if (d.monto !== esperado) throw regla('IMPORTE_CAMBIO', 'El importe pendiente cambió. Actualiza la página antes de volver a enviar el comprobante.')
+    }
     if (d.monto > disponible) {
       throw regla('SUPERA_SALDO', `El monto supera lo que falta por pagar${v.pendiente > 0 ? ' descontando los comprobantes en revisión' : ''} (${formatoCop(disponible)}).`,
         { detalles: [{ campo: 'monto', mensaje: `Máximo ${formatoCop(disponible)}` }] })
@@ -64,7 +73,7 @@ export async function guardarComprobante(ventaId: number, usuarioId: number, d: 
       [ventaId, d.monto, d.metodoPago, d.referencia, d.detalle ? JSON.stringify(d.detalle) : null, d.archivo.datos, d.archivo.nombre, d.archivo.tipo, usuarioId], tx)
     await notificarConPermiso('abonos.revisar_comprobantes', {
       titulo: 'Comprobante de pago por revisar',
-      mensaje: `El cliente envió un pago de ${formatoCop(d.monto)} (${d.metodoPago}) para la orden ${v.codigo_orden}.`,
+      mensaje: `${origen === 'cliente' ? 'El cliente envió' : 'Administración adjuntó'} un comprobante de ${formatoCop(d.monto)} (${d.metodoPago}) para la orden ${v.codigo_orden}.`,
       enlace: `/comprobantes?id=${fila!.id}`,
     }, tx)
     return fila!.id
@@ -80,7 +89,7 @@ export async function guardarAnticipo(cotizacionId: number, clienteId: number, u
     if (await unaFila('SELECT 1 FROM detalle_orden o JOIN detalle_cotizacion d ON d.id=o.detalle_cotizacion_id WHERE d.cotizacion_id=$1', [cotizacionId], tx)) {
       throw regla('CON_ORDEN', 'La cotización ya tiene orden. Consulta los pagos desde esa orden.')
     }
-    if (d.monto !== Math.round(cot.monto_total / 2)) throw regla('MONTO_ANTICIPO', 'El anticipo debe cubrir el 50 % de la cotización.')
+    if (d.concepto === 'saldo' || d.monto !== Math.round(cot.monto_total / 2)) throw regla('MONTO_ANTICIPO', 'El anticipo debe cubrir el 50 % de la cotización.')
     if (await unaFila("SELECT 1 FROM comprobante_pago WHERE cotizacion_id=$1 AND estado IN ('pendiente','aprobado')", [cotizacionId], tx)) {
       throw conflicto('ANTICIPO_EXISTENTE', 'Ya recibimos el comprobante de esta cotización.')
     }

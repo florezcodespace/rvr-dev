@@ -164,10 +164,14 @@ export default function AgendaPage() {
 
 /** Elegir fecha y franja libre (CA_51_02 / CA_53_02). */
 function SelectorFranja({ ordenId, valor, onElegir, excluirTecnico }: { ordenId: number; valor: FranjaLibre | null; onElegir: (f: FranjaLibre | null) => void; excluirTecnico?: number }) {
-  const [fecha, setFecha] = useState(sumarDias(hoyISO(), 1))
+  const [fecha, setFecha] = useState(() => {
+    const manana = sumarDias(hoyISO(), 1)
+    const dia = deISO(manana).getDay()
+    return sumarDias(manana, dia === 6 ? 2 : dia === 0 ? 1 : 0)
+  })
 
   const clave = `${fecha}|${ordenId}`
-  const [resultado, setResultado] = useState<{ clave: string; libres: FranjaLibre[] } | null>(null)
+  const [resultado, setResultado] = useState<{ clave: string; libres: FranjaLibre[]; error?: string } | null>(null)
   // Mientras llega la consulta de la fecha nueva se muestra «cargando»
   const libres = resultado?.clave === clave ? resultado.libres : null
 
@@ -176,7 +180,7 @@ function SelectorFranja({ ordenId, valor, onElegir, excluirTecnico }: { ordenId:
     const k = `${fecha}|${ordenId}`
     agendaService.libres({ fecha, ordenId })
       .then((l) => activo && setResultado({ clave: k, libres: l }))
-      .catch(() => activo && setResultado({ clave: k, libres: [] }))
+      .catch(e => activo && setResultado({ clave: k, libres: [], error: mensajeDe(e) }))
     return () => { activo = false }
   }, [fecha, ordenId])
 
@@ -193,7 +197,8 @@ function SelectorFranja({ ordenId, valor, onElegir, excluirTecnico }: { ordenId:
       </div>
       <div className="text-[13px] font-semibold text-fg">Técnicos activos con franja disponible</div>
       {!libres && <div className="flex justify-center py-4"><Spinner /></div>}
-      {libres?.length === 0 && <p className="m-0 rounded-[10px] border border-dashed border-border-strong p-4 text-center text-[13px] text-fg-muted">No hay técnicos con una especialidad compatible y tiempo libre ese día. Prueba otra fecha o registra disponibilidad en Horarios técnicos.</p>}
+      {resultado?.clave === clave && resultado.error && <Alert tone="danger" title="No pudimos consultar los horarios" description={resultado.error} />}
+      {libres?.length === 0 && !resultado?.error && <p className="m-0 rounded-[10px] border border-dashed border-border-strong p-4 text-center text-[13px] text-fg-muted">No hay técnicos con una especialidad compatible y tiempo libre ese día. Prueba otra fecha o registra disponibilidad en Horarios técnicos.</p>}
       <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto">
         {porTecnico.map(([claveT, franjas]) => {
           const [nombre, esp] = claveT.split('|')

@@ -11,7 +11,7 @@ import { useFiltros } from '@shared/hooks/useFiltros'
 import { useRecurso } from '@shared/hooks/useRecurso'
 import { formatearFechaHora, formatearMoneda } from '@shared/lib/format'
 import { ventasService, type Abono } from '../api'
-import { ModalAbono } from '../Modales'
+import { ModalComprobanteVenta } from '../Modales'
 
 const cargar = ventasService.abonos.bind(ventasService)
 
@@ -19,14 +19,15 @@ const cargar = ventasService.abonos.bind(ventasService)
 export default function AbonosPage() {
   const { tiene } = useAuth()
   const f = useFiltros(['tipo', 'metodo', 'desde', 'hasta'] as const)
-  const { datos, cargando, error, recargar } = useRecurso(cargar, f.params)
+  const { datos, cargando, error } = useRecurso(cargar, f.params)
   const [registrando, setRegistrando] = useState(false)
   // [Feedback 12] Cuántos comprobantes de clientes esperan revisión
+  const [revisionVersion, setRevisionVersion] = useState(0)
   const [pendientes, setPendientes] = useState(0)
   useEffect(() => {
     if (!tiene('abonos.revisar_comprobantes')) return
     ventasService.comprobantes({ q: '', pagina: 1, estado: 'pendiente' }).then((r) => setPendientes(r.conteos.pendiente ?? 0)).catch(() => undefined)
-  }, [tiene])
+  }, [tiene, revisionVersion])
 
   const columnas: Columna<Abono>[] = [
     { clave: 'fecha', titulo: 'Fecha', ancho: '170px', render: (a) => <span className="font-mono whitespace-nowrap text-[12px] text-fg">{formatearFechaHora(a.fecha)}</span> },
@@ -66,7 +67,7 @@ export default function AbonosPage() {
                 <Button variant="secondary">Comprobantes por revisar{pendientes ? ` (${pendientes})` : ''}</Button>
               </Link>
             )}
-            {tiene('abonos.registrar') && <Button leadingIcon={<IconMas />} onClick={() => setRegistrando(true)}>Registrar abono</Button>}
+            {tiene('abonos.registrar') && <Button leadingIcon={<IconMas />} onClick={() => setRegistrando(true)}>Subir comprobante</Button>}
           </>
         }
         barra={
@@ -94,7 +95,7 @@ export default function AbonosPage() {
           </div>
         )}
       />
-      <ModalAbono abierto={registrando} onCerrar={() => setRegistrando(false)} onHecho={recargar} />
+      {registrando && <ModalComprobanteVenta onCerrar={() => setRegistrando(false)} onHecho={() => setRevisionVersion(n => n + 1)} />}
     </>
   )
 }

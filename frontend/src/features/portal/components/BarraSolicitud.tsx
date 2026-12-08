@@ -9,7 +9,7 @@ export function BarraSolicitud({ destino, texto }: { destino: string; texto: str
   const { unidades, items, estimado } = useCarrito()
   if (!unidades) return null
   return (
-    <div className="sticky bottom-24 z-20 mt-2 lg:bottom-5">
+    <div className="sticky bottom-2 z-20 mt-2 lg:bottom-5">
       <div className="anim-entrada mx-auto flex max-w-[820px] flex-wrap items-center gap-3 rounded-[24px] bg-[#0f1a2e]/92 p-2.5 pl-3 text-white shadow-[0_24px_60px_-20px_rgb(10_40_100/0.7)] ring-1 ring-white/10 backdrop-blur-xl sm:flex-nowrap">
         <span className="relative flex size-11 flex-none items-center justify-center rounded-[14px] bg-primary">
           <IconCarrito />

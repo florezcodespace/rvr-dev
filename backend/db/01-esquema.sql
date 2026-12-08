@@ -180,6 +180,7 @@ CREATE TABLE disponibilidad (
   hora_inicio time        NOT NULL,
   hora_fin    time        NOT NULL,
   estado      varchar(20) NOT NULL DEFAULT 'disponible',          -- CA_28_04
+  horario_base boolean   NOT NULL DEFAULT false,
   motivo      varchar(255),            -- incapacidad, permiso… (novedad de la ficha)
   CONSTRAINT ck_franja_horas  CHECK (hora_fin > hora_inicio),     -- CA_28_02
   CONSTRAINT ck_franja_estado CHECK (estado IN ('disponible', 'ocupada', 'bloqueada'))

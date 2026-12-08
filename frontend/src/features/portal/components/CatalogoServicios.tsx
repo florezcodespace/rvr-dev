@@ -109,7 +109,7 @@ export function CatalogoServicios() {
                   <IconEscudo width="13" height="13" /> Garantía {formatearGarantia(s.diasGarantia)}
                 </span>
               </div>
-              <div className="flex items-end justify-between gap-3 border-t border-border-base pt-4">
+              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border-base pt-4">
                 <div>
                   <div className="text-[12px] font-semibold text-fg-subtle">Desde</div>
                   <div className="font-display text-[22px] leading-tight font-extrabold whitespace-nowrap text-fg">{formatearMoneda(s.precioBase)}</div>

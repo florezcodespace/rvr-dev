@@ -110,8 +110,14 @@ export async function resumen(clienteId: number) {
 
 /** HU_79 · Consultar mis cotizaciones (CA_79_01: solo las del cliente autenticado). */
 export async function misCotizaciones(clienteId: number) {
-  const filas = await consultar<{ id: number; fecha_cotizacion: Date; estado: string; monto_total: number; origen: string; items: number; resumen: string | null; orden_id: number | null }>(
+  const filas = await consultar<{ id: number; fecha_cotizacion: Date; estado: string; monto_total: number; origen: string; items: number; resumen: string | null; orden_id: number | null; anticipo: 'por_reportar' | 'en_revision' | null }>(
     `SELECT q.id, q.fecha_cotizacion, q.estado, q.monto_total, q.origen, q.orden_id,
+            CASE WHEN q.estado = 'aprobada' AND q.orden_id IS NULL AND NOT EXISTS (
+              SELECT 1 FROM detalle_cotizacion dc JOIN detalle_orden d ON d.detalle_cotizacion_id = dc.id
+               WHERE dc.cotizacion_id = q.id
+            ) THEN CASE WHEN EXISTS (
+              SELECT 1 FROM comprobante_pago cp WHERE cp.cotizacion_id = q.id AND cp.estado = 'pendiente'
+            ) THEN 'en_revision' ELSE 'por_reportar' END END AS anticipo,
             (SELECT count(*) FROM detalle_cotizacion dc WHERE dc.cotizacion_id = q.id)::int AS items,
             (SELECT string_agg(coalesce(s.nombre, dc.descripcion), ', ' ORDER BY dc.id) FROM detalle_cotizacion dc
                LEFT JOIN servicio s ON s.id = dc.servicio_id WHERE dc.cotizacion_id = q.id) AS resumen
@@ -128,6 +134,7 @@ export async function misCotizaciones(clienteId: number) {
     items: f.items,
     resumen: f.resumen ?? '',
     recotizacion: f.orden_id !== null,
+    anticipo: f.anticipo,
   }))
 }
 

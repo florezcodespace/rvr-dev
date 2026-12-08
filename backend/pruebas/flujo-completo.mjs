@@ -94,7 +94,11 @@ const tec = (await pedir('POST', '/tecnicos', { token: A, cuerpo: {
 }, esperado: 201 })).datos
 ok(tec.cuenta?.contrasenaTemporal, 'HU_22 técnico con cuenta para la app móvil')
 const manana = new Date(hoy.getTime() + 86400000)
+while ([0, 6].includes(manana.getDay())) manana.setDate(manana.getDate() + 1)
 const dia = f(manana)
+const horarioBase = (await pedir('GET', `/disponibilidad/libres?fecha=${dia}&tecnico=${tec.tecnico.id}`, { token: A })).datos
+ok(horarioBase.length === 1 && horarioBase[0].horaInicio === '08:00' && horarioBase[0].horaFin === '18:00',
+  'El técnico nuevo tiene horario laboral sin registrar franjas manuales')
 await pedir('POST', '/disponibilidad', { token: A, cuerpo: { tecnicoId: tec.tecnico.id, fecha: dia, horaInicio: '08:00', horaFin: '10:00' }, esperado: 201 })
 const cruce = await pedir('POST', '/disponibilidad', { token: A, cuerpo: { tecnicoId: tec.tecnico.id, fecha: dia, horaInicio: '09:00', horaFin: '11:00' }, esperado: 422 })
 ok(cruce.datos.codigo === 'FRANJA_CRUZADA', 'CA_28_03 franja cruzada rechazada')
@@ -149,13 +153,17 @@ await pedir('PUT', `/cotizaciones/${sol.id}`, { token: A, cuerpo: { items: [{ ti
 // ---------------------------------------------------------------- orden
 await pedir('POST', '/ordenes', { token: A, cuerpo: { cotizacionId: sol.id }, esperado: 422 })
 const rutaAnticipo = `/portal/cotizaciones/${sol.id}/anticipo`
-const pago = { monto: Math.round(valorada.montoTotal / 2), metodoPago: 'Nequi', referencia: 'N-1', archivo: { nombre: 'recibo.pdf', tipo: 'application/pdf', datos: 'data:application/pdf;base64,JVBERg==' } }
+const estadoAnticipo = async () => (await pedir('GET', '/portal/cotizaciones', { token: C })).datos.find(c => c.id === sol.id)?.anticipo
+ok(await estadoAnticipo() === 'por_reportar', 'La cotización aprobada ofrece subir el anticipo antes de tener orden')
+const pago = { monto: Math.round(valorada.montoTotal / 2), concepto: 'anticipo', metodoPago: 'Transferencia', archivo: { nombre: 'recibo.pdf', tipo: 'application/pdf', datos: 'data:application/pdf;base64,JVBERg==' } }
 await pedir('POST', rutaAnticipo, { token: C, cuerpo: { ...pago, monto: 1 }, esperado: 422 })
 const primero = (await pedir('POST', rutaAnticipo, { token: C, cuerpo: pago, esperado: 201 })).datos
+ok(await estadoAnticipo() === 'en_revision', 'El portal muestra el comprobante en revisión')
 await pedir('POST', rutaAnticipo, { token: C, cuerpo: pago, esperado: 409 })
 const pendiente = (await pedir('GET', `/portal/cotizaciones/${sol.id}`, { token: C })).datos
 ok(!pendiente.orden && pendiente.anticipoReportado.estado === 'pendiente', 'El anticipo en revisión todavía no genera orden')
 await pedir('POST', `/comprobantes/${primero.id}/rechazar`, { token: A, cuerpo: { motivo: 'Referencia ilegible' } })
+ok(await estadoAnticipo() === 'por_reportar', 'Tras un rechazo vuelve a ofrecer el envío al cliente')
 const segundo = (await pedir('POST', rutaAnticipo, { token: C, cuerpo: pago, esperado: 201 })).datos
 const bandeja = (await pedir('GET', '/comprobantes?estado=pendiente', { token: A })).datos
 ok(bandeja.items.some(c => c.id === segundo.id && c.cotizacion.id === sol.id && !c.orden), 'Administración identifica el anticipo por su cotización')
@@ -167,6 +175,7 @@ const vinculada = (await pedir('GET', `/portal/cotizaciones/${sol.id}`, { token:
 ok(vinculada.orden?.id === aprobado.orden.id, 'El cliente encuentra su nueva orden desde la cotización')
 const orden = (await pedir('GET', `/ordenes/${aprobado.orden.id}`, { token: A })).datos
 ok(orden.estado === 'en_proceso' && orden.items.length === 3 && orden.venta.abonado === pago.monto, 'Confirmar el anticipo crea la orden y registra el abono una sola vez')
+ok(await estadoAnticipo() === null, 'Con orden creada ya no se ofrece duplicar el anticipo de la cotización')
 
 await pedir('POST', '/ventas', { token: A, cuerpo: { ordenId: orden.id }, esperado: 422 })
 await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: aprobado.ventaId, monto: valorada.montoTotal + 1, tipoAbono: 'saldo', metodoPago: 'Nequi', detalle: { celular: '3001234567', titular: 'Cliente prueba' }, referencia: 'N-0' }, esperado: 422 })
@@ -212,7 +221,13 @@ ok(true, 'Móvil CA_02_02 el token queda invalidado al cerrar sesión')
 
 // ---------------------------------------------------------- saldo y cliente
 const v2 = (await pedir('GET', `/ventas/orden/${orden.id}`, { token: A })).datos
-await pedir('POST', '/abonos', { token: A, cuerpo: { ventaId: v2.id, monto: v2.saldo, tipoAbono: 'saldo', metodoPago: 'Transferencia', detalle: { banco: 'Banco de prueba' }, referencia: 'T-99' }, esperado: 201 })
+const comprobanteManual = { ...pago, concepto: 'saldo', monto: v2.saldo }
+await pedir('POST', `/comprobantes/venta/${v2.id}`, { token: A, cuerpo: { ...comprobanteManual, monto: v2.saldo - 1 }, esperado: 422 })
+await pedir('POST', `/comprobantes/venta/${v2.id}`, { token: C, cuerpo: comprobanteManual, esperado: 403 })
+const manual = (await pedir('POST', `/comprobantes/venta/${v2.id}`, { token: A, cuerpo: comprobanteManual, esperado: 201 })).datos
+const porRevisar = (await pedir('GET', `/comprobantes/${manual.id}`, { token: A })).datos
+ok(porRevisar.estado === 'pendiente' && porRevisar.venta.saldo === v2.saldo, 'El comprobante manual queda en revisión sin aplicar el saldo')
+await pedir('POST', `/comprobantes/${manual.id}/aprobar`, { token: A })
 const pagada = (await pedir('GET', `/ventas/${v2.id}`, { token: A })).datos
 ok(pagada.estadoPago === 'pagada' && pagada.saldo === 0, 'CA_57_02 saldo cero → pagada')
 const miOrden = (await pedir('GET', `/portal/ordenes/${orden.id}`, { token: C })).datos

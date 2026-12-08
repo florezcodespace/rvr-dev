@@ -1,3 +1,4 @@
+import type { DatosComprobante } from '@shared/components/pago/ReportarPago'
 import type { RevisionOferta } from '@shared/components/pago/OfertaEmitida'
 import { cargarCatalogo } from '@shared/lib/catalogo'
 import { api } from '@shared/lib/api'
@@ -42,6 +43,7 @@ export interface MiCotizacion {
   items: number
   resumen: string
   recotizacion: boolean
+  anticipo: 'por_reportar' | 'en_revision' | null
 }
 
 export interface MiCotizacionDetalle {
@@ -95,25 +97,18 @@ export interface MiOrdenDetalle {
   garantia: GarantiaDetalle | null
 }
 
-/** Archivo leído en el navegador como data URL. */
-export interface ArchivoAdjunto {
-  nombre: string
-  tipo: string
-  datos: string
-}
-
 export const portalService = {
   catalogo: cargarCatalogo,
   resumen: () => api.get<Resumen>('/portal/resumen'),
   perfil: () => api.get<Perfil>('/portal/perfil'),
   actualizarPerfil: (d: { modalidad?: Perfil['modalidad']; razonSocial?: string; nitEmpresa?: string; nombres: string; apellidos: string; telefono: string; direccion: string; correo: string }) =>
     api.put<{ perfil: Perfil; cuenta: Cuenta }>('/portal/perfil', d),
-  solicitar: (d: { items: { servicioId: number; cantidad: number; comentario?: string }[]; descripcion: string; direccion: string }) =>
+  solicitar: (d: { items: { servicioId: number; cantidad: number; comentario?: string }[]; descripcion?: string; direccion: string }) =>
     api.post<{ id: number; numero: string; mensaje: string }>('/portal/solicitudes', d),
   cotizaciones: () => api.get<MiCotizacion[]>('/portal/cotizaciones'),
   cotizacion: (id: number) => api.get<MiCotizacionDetalle>(`/portal/cotizaciones/${id}`),
-  enviarComprobante: (id: number, d: { monto: number; metodoPago: string; referencia: string | null; detalle: Record<string, string | number> | null; archivo: ArchivoAdjunto }, origen: 'orden' | 'cotizacion' = 'orden') =>
-    api.post<{ id: number; mensaje: string }>(origen === 'orden' ? `/portal/ordenes/${id}/comprobantes` : `/portal/cotizaciones/${id}/anticipo`, d),
+  enviarComprobante: (id: number, datos: DatosComprobante, origen: 'orden' | 'cotizacion' = 'orden') =>
+    api.post<{ id: number; mensaje: string }>(origen === 'orden' ? `/portal/ordenes/${id}/comprobantes` : `/portal/cotizaciones/${id}/anticipo`, datos),
   reclamarGarantia: (ordenId: number, descripcion: string) =>
     api.post<{ id: number; mensaje: string }>(`/portal/ordenes/${ordenId}/garantia`, { descripcion }),
   decidir: (id: number, decision: 'aprobada' | 'rechazada', motivo: string | null, revision?: number, aceptaCondiciones?: boolean) =>

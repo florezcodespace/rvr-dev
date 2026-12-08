@@ -30,12 +30,21 @@ export default function PortalInicioPage() {
 
   const anticipo = enCurso.find((o) => o.estado === 'esperando_anticipo' && o.anticipoFaltante > o.enRevision)
   const revision = ordenes?.find((o) => o.enRevision > 0)
+  const porReportar = cotizaciones?.find(c => c.anticipo === 'por_reportar')
+  const enRevision = cotizaciones?.find(c => c.anticipo === 'en_revision')
   const cotizacion = porDecidir[0]
   const visita = r?.proximaVisita
-  const accion = anticipo ? {
+  const accion = porReportar ? {
+    etiqueta: 'Anticipo del 50 %', titulo: formatearMoneda(Math.round(porReportar.montoTotal! / 2)),
+    detalle: porReportar.numero + ' · Adjunta el comprobante de tu transferencia.',
+    boton: 'Subir comprobante', destino: DETALLE.portalCotizacion(porReportar.id) + '?vista=anticipo',
+  } : anticipo ? {
     etiqueta: 'Anticipo pendiente', titulo: formatearMoneda(anticipo.anticipoFaltante - anticipo.enRevision),
     detalle: [anticipo.codigo, anticipo.servicios].filter(Boolean).join(' · '),
     boton: 'Ver anticipo', destino: DETALLE.portalOrden(anticipo.id) + '?vista=pagos',
+  } : enRevision ? {
+    etiqueta: 'Anticipo en revisión', titulo: enRevision.numero, detalle: 'RvR está verificando tu transferencia.',
+    boton: 'Ver cotización', destino: DETALLE.portalCotizacion(enRevision.id),
   } : revision ? {
     etiqueta: 'Comprobante en revisión', titulo: formatearMoneda(revision.enRevision),
     detalle: revision.codigo + ' · RvR está verificando tu pago.', boton: 'Consultar estado', destino: DETALLE.portalOrden(revision.id) + '?vista=pagos',
@@ -133,7 +142,7 @@ export default function PortalInicioPage() {
                 ))}
               </div>
             ) : (
-              <EstadoVacio icono={IconOrdenes} titulo="No tienes órdenes en curso" texto="Las órdenes nacen cuando apruebas una cotización. Aquí verás en qué va cada servicio." accion={{ a: ROUTES.portalCatalogo, texto: 'Solicitar un servicio' }} />
+              <EstadoVacio icono={IconOrdenes} titulo="No tienes órdenes en curso" texto="Tu orden aparecerá cuando RvR verifique el anticipo de la cotización aprobada." accion={{ a: ROUTES.portalCotizaciones, texto: 'Ver mis cotizaciones' }} />
             )}
           </section>
 
