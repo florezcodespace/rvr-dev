@@ -87,9 +87,14 @@ Vercel usa `vercel.json`: compila `frontend/` con `npm run vercel-build` y sirve
 1. **`montar-base.bat`** — la primera vez, o cuando quieras reiniciar los datos.
    Pide la contraseña de `postgres`, crea la base `rvr`, pregunta si cargar los
    datos de demostración, escribe `backend/.env` y `frontend/.env`, e instala la API.
-2. **`iniciar.bat`** — cada vez que trabajes. Abre la API en otra ventana
-   (`http://localhost:4000/api`), espera a que conecte con la base y levanta el
-   portal en `http://localhost:5173`.
+2. **`iniciar.bat`** — cada vez que trabajes. Comprueba las dependencias de la web
+   y la API, aplica las migraciones pendientes a la base configurada y abre el
+   portal en `http://localhost:5173` cuando la API está lista. Ambos procesos
+   comparten una ventana. Se requiere Node.js 22.13 o superior y PostgreSQL 14 o superior.
+
+Si ya tienes datos y recibes cambios por GitHub, cierra las ventanas anteriores
+del portal y la API, ejecuta `git pull --ff-only origin main` en la carpeta del
+proyecto y abre `iniciar.bat`. Así conservas las cuentas, cotizaciones y órdenes.
 
 Manual:
 

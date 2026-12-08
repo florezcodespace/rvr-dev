@@ -1,5 +1,4 @@
 -- Conserva el titular disponible el día de la migración para las cotizaciones anteriores.
-BEGIN;
 ALTER TABLE cliente ADD COLUMN IF NOT EXISTS razon_social varchar(180),
                     ADD COLUMN IF NOT EXISTS nit_empresa varchar(11);
 ALTER TABLE cliente DROP CONSTRAINT IF EXISTS ck_cliente_empresa;
@@ -29,4 +28,3 @@ $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER guardar_titular_cotizacion BEFORE INSERT ON cotizacion
 FOR EACH ROW EXECUTE FUNCTION fn_titular_cotizacion();
-COMMIT;

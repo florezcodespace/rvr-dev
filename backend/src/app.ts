@@ -45,7 +45,7 @@ export function crearApp() {
   app.get('/api/salud', async (_req, res) => {
     try {
       const { rows } = await pool.query('SELECT now() AS ahora')
-      res.json({ ok: true, base: 'conectada', ahora: rows[0].ahora, version: 'v6' })
+      res.json({ ok: true, base: 'conectada', ahora: rows[0].ahora, version: 'v6', inicioLocal: process.env.RVR_INICIO_LOCAL })
     } catch {
       res.status(503).json({ ok: false, base: 'sin conexión' })
     }

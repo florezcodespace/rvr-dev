@@ -31,7 +31,7 @@ BEGIN;
 -- Nombres de este modelo y del anterior (15 tablas), para migrar desde él.
 DROP VIEW  IF EXISTS v_ventas CASCADE;
 DROP TABLE IF EXISTS
-  cotizacion_revision, reclamo_garantia, garantia, comprobante_pago,
+  rvr_migraciones, migracion_catalogo, cotizacion_revision, reclamo_garantia, garantia, comprobante_pago,
   notificacion, historial_orden, material_orden, registro_acceso,
   abonos, ventas, agendamiento, disponibilidad, detalle_orden, diagnostico,
   detalle_cotizacion, cotizacion, orden, servicio, tecnico, terceros, cliente,
