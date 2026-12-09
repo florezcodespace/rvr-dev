@@ -30,7 +30,6 @@ export default function CotizacionDetallePage() {
   const { datos: c, error, recargar } = useRecurso(cargar, id)
   const [dialogo, setDialogo] = useState<'enviar' | 'aprobar' | 'rechazar' | 'orden' | null>(null)
 
-  const [dias, setDias] = useState('')
   const [condiciones, setCondiciones] = useState('')
   if (error) return <div className="p-7"><Alert tone="danger" title="No pudimos cargar la cotización" description={error} /></div>
   if (!c) return <div className="p-7"><SkeletonKpis /></div>
@@ -54,7 +53,7 @@ export default function CotizacionDetallePage() {
               <Link to={DETALLE.cotizacionEditar(c.id)}><Button variant="secondary">{c.estado === 'solicitada' && !c.valorada ? 'Valorar cotización' : 'Editar'}</Button></Link>
             )}
             {c.editable && tiene('cotizaciones.enviar') && (
-              <Button leadingIcon={<IconEnviar />} disabled={!c.valorada || c.montoTotal <= 0} title={!c.valorada ? 'Valora todos los ítems antes de enviarla' : undefined} onClick={() => { setCondiciones(revision?.condiciones ?? ''); setDias(''); setDialogo('enviar') }}>
+              <Button leadingIcon={<IconEnviar />} disabled={!c.valorada || c.montoTotal <= 0} title={!c.valorada ? 'Valora todos los ítems antes de enviarla' : undefined} onClick={() => { setCondiciones(revision?.documento.condicionesAdicionales ?? revision?.condiciones ?? ''); setDialogo('enviar') }}>
                 {c.estado === 'pendiente' ? 'Reenviar al cliente' : 'Enviar al cliente'}
               </Button>
             )}
@@ -160,14 +159,16 @@ export default function CotizacionDetallePage() {
         titulo={`Enviar ${c.numero} al cliente`}
         descripcion={`Pasa a «pendiente» por ${formatearMoneda(c.montoTotal)}${c.cliente.tieneCuenta ? ' y el cliente recibe el aviso en su portal' : ''}.`}
         detalle={<div className="grid gap-3 text-sm">
-          <label>Vigencia en días calendario<input type="number" min={1} max={365} value={dias} onChange={e => setDias(e.target.value)} className="mt-1 w-full rounded-xl border border-border-base bg-surface-raised p-3" /></label>
-          <label>Términos y condiciones de esta oferta<textarea rows={5} maxLength={4000} value={condiciones} onChange={e => setCondiciones(e.target.value)} className="mt-1 w-full rounded-xl border border-border-base bg-surface-raised p-3" /></label>
+          <section className="rounded-xl border border-border-base bg-surface-muted p-4">
+            <h3 className="mb-2 font-semibold text-fg">Condiciones de la cotización</h3>
+            <p className="max-h-48 overflow-auto whitespace-pre-line leading-relaxed text-fg-muted">{c.condicionesBase}</p>
+          </section>
+          <label>Condiciones adicionales (opcional)<textarea rows={3} maxLength={4000} value={condiciones} onChange={e => setCondiciones(e.target.value)} className="mt-1 w-full rounded-xl border border-border-base bg-surface-raised p-3" /></label>
         </div>}
         textoConfirmar="Enviar cotización"
         onCerrar={() => setDialogo(null)}
         onConfirmar={async () => {
-          if (!Number.isInteger(Number(dias)) || Number(dias) < 1 || Number(dias) > 365 || !condiciones.trim()) throw new Error('Indica una vigencia de 1 a 365 días y las condiciones de la oferta.')
-          await cotizacionesService.enviar(c.id, Number(dias), condiciones.trim())
+          await cotizacionesService.enviar(c.id, condiciones.trim())
           mostrar({ tono: 'exito', mensaje: `${c.numero} enviada al cliente` })
           recargar()
         }}

@@ -9,7 +9,7 @@ interface Renglon {
 export interface RevisionOferta {
   numero: number; emitida: string; vence: string; vencida: boolean; condiciones: string
   decision: string | null; actor: string | null; decidida: string | null
-  documento: { cliente: string; documento: string; telefono?: string; direccion: string; alcance: string; adicional: boolean; total: number; items: Renglon[] }
+  documento: { cliente: string; documento: string; telefono?: string; direccion: string; alcance: string; adicional: boolean; total: number; condicionesAdicionales?: string; items: Renglon[] }
 }
 
 function descargar(numero: string, revision: Pick<RevisionOferta, 'numero' | 'documento' | 'emitida' | 'vence' | 'condiciones'>, tiempo: string) {

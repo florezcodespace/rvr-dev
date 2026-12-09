@@ -181,7 +181,7 @@ const cot = (await pedir('POST', '/cotizaciones', { token: A, cuerpo: {
   clienteId: cliId, descripcion: 'Red lenta', items: [{ tipo: 'servicio', servicioId: 1, cantidad: 2 }, { tipo: 'repuesto', descripcion: 'Switch 8 puertos', cantidad: 1, precioUnitario: 120000 }],
 }, esperado: 201 })).datos
 ok(cot.montoTotal > 120000, 'HU_36 cotización maestro-detalle con subtotal y total')
-await pedir('POST', `/cotizaciones/${cot.id}/enviar`, { token: A, cuerpo: { dias: 10, condiciones: 'Condiciones de la prueba.' } })
+await pedir('POST', `/cotizaciones/${cot.id}/enviar`, { token: A, cuerpo: {} })
 const rech = await pedir('POST', `/cotizaciones/${cot.id}/decision`, { token: A, cuerpo: { decision: 'rechazada', motivo: 'Presupuesto', revision: 1 } })
 ok(rech.datos.estado === 'rechazada', 'HU_40 rechazo registrado por el administrador')
 

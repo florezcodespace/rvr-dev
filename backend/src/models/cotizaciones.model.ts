@@ -79,18 +79,21 @@ const aResumen = (f: FilaCot) => ({
 /** HU_41 · Ver detalle (también lo usa el portal del cliente). */
 interface DocumentoOferta {
   cliente: string; documento: string; telefono?: string; direccion: string; alcance: string; total: number; adicional: boolean
+  condicionesAdicionales?: string
   items: { id: number; nombre: string; tipo: string; categoria: string; comentario: string; cantidad: number; precioUnitario: number; subtotal: number; duracionMin: number }[]
 }
+
+const VIGENCIA_DIAS = 30
 
 export async function detalleCotizacion(id: number, conexion: Conexion = pool) {
   const f = await unaFila<FilaCot>(`${SELECT_COT} WHERE q.id = $1`, [id], conexion)
   if (!f) throw noEncontrado('esa cotización')
   const items = await consultar<{
     id: number; servicio_padre_id: number | null; tipo_item: string; servicio_id: number | null; servicio: string | null; categoria: string | null
-    descripcion: string | null; cantidad: number; precio_unitario: number; subtotal: number; precio_actual: number | null; minutos: number
+    descripcion: string | null; cantidad: number; precio_unitario: number; subtotal: number; precio_actual: number | null; minutos: number; dias_garantia: number | null
   }>(
     `SELECT dc.id, dc.servicio_padre_id, dc.tipo_item, dc.servicio_id, s.nombre AS servicio, s.categoria, dc.descripcion,
-            dc.cantidad, dc.precio_unitario, dc.subtotal, s.precio_base AS precio_actual, coalesce(s.duracion_estimada_min, 0) AS minutos
+            dc.cantidad, dc.precio_unitario, dc.subtotal, s.precio_base AS precio_actual, coalesce(s.duracion_estimada_min, 0) AS minutos, s.dias_garantia
        FROM detalle_cotizacion dc
        LEFT JOIN servicio s ON s.id = dc.servicio_id
       WHERE dc.cotizacion_id = $1
@@ -99,7 +102,16 @@ export async function detalleCotizacion(id: number, conexion: Conexion = pool) {
     [id],
     conexion,
   )
+  const garantias = items.filter(i => i.tipo_item === 'servicio' && i.dias_garantia !== null).map(i => {
+    const dias = i.dias_garantia
+    return `${i.servicio}: ${dias === 0 ? 'sin garantía' : dias === 1 ? '1 día' : `${dias} días`}.`
+  })
+  const condicionesBase = [
+    `Esta cotización es válida durante ${VIGENCIA_DIAS} días calendario desde su envío.`,
+    ...(garantias.length ? ['Garantía por servicio desde la finalización de la orden:', ...garantias] : []),
+  ].join('\n')
   return {
+    condicionesBase,
     revisiones: await consultar<{ numero: number; emitida: Date; vence: string; condiciones: string; documento: DocumentoOferta; vencida: boolean }>(
       `SELECT numero, emitida, vence::text, condiciones, documento, vence < (now() AT TIME ZONE 'America/Bogota')::date AS vencida,
               decision, actor, decidida FROM cotizacion_revision WHERE cotizacion_id = $1 ORDER BY numero DESC`, [id], conexion),
@@ -413,8 +425,8 @@ export async function editar(id: number, d: z.infer<typeof datosEdicion>) {
 
 /** HU_81 · Enviar la cotización al cliente */
 const parametrosEnvio = z.object({
-  dias: z.number().int().min(1).max(365),
-  condiciones: z.string().trim().min(1).max(4000),
+  dias: z.literal(VIGENCIA_DIAS, { error: 'La vigencia de la cotización es de 30 días calendario.' }).optional(),
+  condiciones: z.string().trim().max(4000).default(''),
 })
 export async function enviar(id: number, parametros: unknown) {
   const notificado = await enTransaccion(async (tx) => {
@@ -422,8 +434,10 @@ export async function enviar(id: number, parametros: unknown) {
     const actual = await detalleCotizacion(id, tx)
     if (!actual.editable) throw regla('ESTADO_INVALIDO', 'Esta cotización ya fue decidida.')
     if (!actual.valorada || actual.montoTotal <= 0) throw regla('SIN_VALORAR', 'Valora los ítems antes de enviarla.')
-    const { dias, condiciones } = parametrosEnvio.parse(parametros)
+    const { condiciones: adicionales } = parametrosEnvio.parse(parametros ?? {})
+    const condiciones = adicionales ? `${actual.condicionesBase}\n\nCondiciones adicionales:\n${adicionales}` : actual.condicionesBase
     const documento: DocumentoOferta = {
+      condicionesAdicionales: adicionales,
       cliente: actual.cliente.nombre, documento: actual.cliente.documento, telefono: actual.cliente.telefono, direccion: actual.direccion,
       alcance: actual.descripcion, total: actual.montoTotal, adicional: Boolean(actual.ordenOrigen),
       items: actual.detalle.map(({ id, nombre, tipo, categoria, descripcion, cantidad, precioUnitario, subtotal, duracionMin }) =>
@@ -431,7 +445,7 @@ export async function enviar(id: number, parametros: unknown) {
     }
     await consultar(`INSERT INTO cotizacion_revision (cotizacion_id, numero, vence, condiciones, documento)
       VALUES ($1,$2,(now() AT TIME ZONE 'America/Bogota')::date + $3::int,$4,$5::jsonb)`,
-      [id,(actual.revisiones[0]?.numero ?? 0) + 1,dias,condiciones,JSON.stringify(documento)], tx)
+      [id,(actual.revisiones[0]?.numero ?? 0) + 1,VIGENCIA_DIAS,condiciones,JSON.stringify(documento)], tx)
     // CA_81_02 · pasa a «pendiente» y registra la fecha de envío
     await consultar(`UPDATE cotizacion SET estado = 'pendiente', fecha_envio = now() WHERE id = $1`, [id], tx)
     // CA_81_03 · se notifica al cliente

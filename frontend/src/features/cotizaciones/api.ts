@@ -35,6 +35,7 @@ export interface CotizacionDetalle extends Omit<CotizacionResumen, 'cliente'> {
   descripcion: string
   direccion: string
   revisiones: RevisionOferta[]
+  condicionesBase: string
   fechaRespuesta: string | null
   motivoRechazo: string
   respondidaPor: string | null
@@ -74,7 +75,7 @@ export const cotizacionesService = {
     api.post<CotizacionDetalle>('/cotizaciones', d),
   editar: (id: number, d: { descripcion: string | null; direccion: string | null; items: ItemEntrada[] }) =>
     api.put<CotizacionDetalle & { requiereReenvio: boolean }>(`/cotizaciones/${id}`, d),
-  enviar: (id: number, dias: number, condiciones: string) => api.post<CotizacionDetalle & { notificado: boolean }>(`/cotizaciones/${id}/enviar`, { dias, condiciones }),
+  enviar: (id: number, condiciones: string) => api.post<CotizacionDetalle & { notificado: boolean }>(`/cotizaciones/${id}/enviar`, { condiciones }),
   decidir: (id: number, decision: 'aprobada' | 'rechazada', motivo: string | null, revision?: number, aceptaCondiciones?: boolean) =>
     api.post<CotizacionDetalle>(`/cotizaciones/${id}/decision`, { decision, motivo, revision, aceptaCondiciones }),
   generarOrden: (cotizacionId: number) => api.post<{ id: number; codigo: string }>('/ordenes', { cotizacionId }),

@@ -82,7 +82,7 @@ await pedir('GET', '/clientes', { token: recep.token, esperado: 401 })
 ok(true, 'CA_11_02 usuario inactivado pierde la sesión')
 
 // ---------------------------------------------------------------- servicios
-const srv = (await pedir('POST', '/servicios', { token: A, cuerpo: { nombre: `Revisión UPS ${unico}`, categoria: 'Mantenimiento', precioBase: 70000, descripcion: 'Prueba' }, esperado: 201 })).datos
+const srv = (await pedir('POST', '/servicios', { token: A, cuerpo: { nombre: `Revisión UPS ${unico}`, categoria: 'Mantenimiento', precioBase: 70000, descripcion: 'Prueba', diasGarantia: 365 }, esperado: 201 })).datos
 await pedir('POST', '/servicios', { token: A, cuerpo: { nombre: `Mal ${unico}`, categoria: 'Mantenimiento', precioBase: 0 }, esperado: 422 })
 const publico = (await pedir('GET', '/publico/servicios?categoria=Redes')).datos
 ok(publico.items.every((s) => s.categoria === 'Redes' && s.estado === 'activo'), 'HU_21 catálogo público filtrado por categoría, sin sesión')
@@ -138,11 +138,14 @@ ok(detalleValorado[0].servicioId === 1 && detalleValorado[1].servicioPadreId ===
   'El insumo queda debajo del servicio elegido después de guardar')
 ok(valorada.montoTotal === 120000 * 2 + 70000 + 95000, `CA_36_04 total calculado (${valorada.montoTotal})`)
 await pedir('POST', `/cotizaciones/${sol.id}/decision`, { token: A, cuerpo: { decision: 'aprobada' }, esperado: 422 })
-await pedir('POST', `/cotizaciones/${sol.id}/enviar`, { token: A, cuerpo: { dias: 10, condiciones: 'Condiciones de la prueba.' } })
+await pedir('POST', `/cotizaciones/${sol.id}/enviar`, { token: A, cuerpo: { dias: 6 }, esperado: 422 })
+await pedir('POST', `/cotizaciones/${sol.id}/enviar`, { token: A, cuerpo: { condiciones: 'Condiciones de la prueba.' } })
 const notifs = (await pedir('GET', '/notificaciones', { token: C })).datos
 ok(notifs.noLeidas >= 1, 'CA_81_03 el cliente recibe el aviso')
 const oferta = (await pedir('GET', `/portal/cotizaciones/${sol.id}`, { token: C })).datos.revisiones[0]
-ok(oferta.numero === 1 && oferta.documento.total === valorada.montoTotal && oferta.condiciones === 'Condiciones de la prueba.', 'Oferta enviada con revisión, importe y condiciones')
+ok(oferta.numero === 1 && oferta.documento.total === valorada.montoTotal && oferta.condiciones.endsWith('Condiciones de la prueba.'), 'Oferta enviada con revisión, importe y condiciones adicionales')
+ok(oferta.vence === f(new Date(Date.parse(oferta.emitida) + 30 * 86400000)), 'Vigencia fija de 30 días calendario desde el envío en Colombia')
+ok(oferta.condiciones.includes(detalleValorado[0].nombre + ': 30 días') && oferta.condiciones.includes(srv.nombre + ': 365 días') && !oferta.condiciones.includes('Batería UPS'), 'La oferta incluye la garantía individual de cada servicio')
 await pedir('POST', `/portal/cotizaciones/${sol.id}/decision`, { token: C, cuerpo: { decision: 'aprobada', revision: 1 }, esperado: 422 })
 await pedir('POST', `/portal/cotizaciones/${sol.id}/decision`, { token: C, cuerpo: { decision: 'aprobada', revision: 2, aceptaCondiciones: true }, esperado: 422 })
 await pedir('POST', `/portal/cotizaciones/${sol.id}/decision`, { token: C, cuerpo: { decision: 'aprobada', revision: 1, aceptaCondiciones: true } })
@@ -204,7 +207,7 @@ const recot = (await pedir('POST', `/movil/ordenes/${orden.id}/recotizacion`, { 
 const enEspera = (await pedir('GET', `/ordenes/${orden.id}`, { token: A })).datos
 ok(enEspera.estado === 'en_espera_repuesto', 'Móvil CA_11_03 orden en espera de repuesto')
 await pedir('PUT', `/cotizaciones/${recot.cotizacion.id}`, { token: A, cuerpo: { descripcion: 'Repuesto', items: [{ tipo: 'repuesto', descripcion: 'Ventilador 92 mm', cantidad: 1, precioUnitario: 45000 }] } })
-await pedir('POST', `/cotizaciones/${recot.cotizacion.id}/enviar`, { token: A, cuerpo: { dias: 10, condiciones: 'Condiciones de la prueba.' } })
+await pedir('POST', `/cotizaciones/${recot.cotizacion.id}/enviar`, { token: A })
 await pedir('POST', `/portal/cotizaciones/${recot.cotizacion.id}/decision`, { token: C, cuerpo: { decision: 'aprobada', revision: 1, aceptaCondiciones: true } })
 const conRepuesto = (await pedir('GET', `/ordenes/${orden.id}`, { token: A })).datos
 ok(conRepuesto.estado === 'en_proceso' && conRepuesto.items.length === 4 && conRepuesto.venta.montoTotal === valorada.montoTotal + 45000,
